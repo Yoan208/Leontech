@@ -5,6 +5,7 @@ const state = {
   products: [],
   sales: [],
   users: [],
+  purchases: [],
   cart: [],
   currentView: 'dashboard',
   editingProduct: null,
@@ -75,7 +76,7 @@ async function initApp() {
   if (!state.token) return showLogin();
   try {
     state.user = await API('/me');
-    await Promise.all([loadProducts(), loadSales()]);
+    await Promise.all([loadProducts(), loadSales(), loadPurchases()]);
     if (state.user.rol === 'Administrador') await loadUsers();
     showApp();
     renderAll();
@@ -118,7 +119,7 @@ function navigateTo(view) {
   state.currentView = view;
   $$('.view').forEach(v => v.classList.toggle('hidden', v.dataset.section !== view));
   $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-  const titles = { dashboard: 'Dashboard', pos: 'Punto de venta', inventory: 'Inventario', sales: 'Historial de ventas', users: 'Usuarios' };
+  const titles = { dashboard: 'Dashboard', pos: 'Punto de venta', inventory: 'Inventario', sales: 'Historial de ventas', users: 'Usuarios', purchases: 'Compras por pieza' };
   $('#pageTitle').textContent = titles[view] || 'Panel';
   $('#sidebar').classList.remove('open');
   if (view === 'dashboard') renderDashboard();
@@ -126,12 +127,14 @@ function navigateTo(view) {
   if (view === 'inventory') renderInventory();
   if (view === 'sales') renderSales();
   if (view === 'users') renderUsers();
+  if (view === 'purchases') renderPurchases();
 }
 
 // ================= DATA =================
 async function loadProducts() { state.products = await API('/products'); }
 async function loadSales() { state.sales = await API('/sales'); }
 async function loadUsers() { state.users = await API('/users'); }
+async function loadPurchases() { state.purchases = await API('/purchases'); }
 
 function renderAll() {
   if (state.currentView === 'dashboard') renderDashboard();
@@ -139,6 +142,7 @@ function renderAll() {
   if (state.currentView === 'inventory') renderInventory();
   if (state.currentView === 'sales') renderSales();
   if (state.currentView === 'users') renderUsers();
+  if (state.currentView === 'purchases') renderPurchases();
 }
 
 // ================= DASHBOARD =================
@@ -350,7 +354,7 @@ window.deleteProduct = async (id) => {
   } catch (err) { toast(err.message, 'error'); }
 };
 
-// ===== FORMULARIO DE PRODUCTO (buscador de modelo + multi clasificación) =====
+// ===== FORMULARIO DE PRODUCTO =====
 function productModal(p = null) {
   const isEdit = !!p;
   const CLASIF_COVER = [
@@ -361,7 +365,6 @@ function productModal(p = null) {
   ];
 
   if (isEdit) {
-    // Edición simple: campos completos pero un solo producto
     p = { ...p };
     showModal(`
       <h3 class="text-lg font-bold mb-4">Editar producto</h3>
@@ -369,7 +372,7 @@ function productModal(p = null) {
         <div>
           <label class="text-xs text-slate-400 mb-1 block">Categoría</label>
           <select name="categoria" id="fCategoria" class="input">
-            ${['Cover','Pantallas','Micas','Accesorios'].map(c => `<option ${p.categoria===c?'selected':''}>${c}</option>`).join('')}
+            ${['Cover','Pantallas','Micas','Accesorios','Baterias'].map(c => `<option ${p.categoria===c?'selected':''}>${c}</option>`).join('')}
           </select>
         </div>
         <div>
@@ -420,14 +423,13 @@ function productModal(p = null) {
     return;
   }
 
-  // ALTA NUEVA: multi-clasificación con buscador de modelo
   showModal(`
     <h3 class="text-lg font-bold mb-4">Agregar producto</h3>
     <form id="productForm" class="space-y-3">
       <div>
         <label class="text-xs text-slate-400 mb-1 block">Categoría</label>
         <select name="categoria" id="fCategoria" class="input">
-          ${['Cover','Pantallas','Micas','Accesorios'].map(c => `<option>${c}</option>`).join('')}
+          ${['Cover','Pantallas','Micas','Accesorios','Baterias'].map(c => `<option>${c}</option>`).join('')}
         </select>
       </div>
 
@@ -473,9 +475,6 @@ function productModal(p = null) {
   const nonCoverWrap = $('#nonCoverWrap');
   const dupWarn = $('#dupWarning');
 
-  // Detectar tipo de cover por el nombre existente al elegir sugerencia
-  let selectedModel = null;
-
   function normalize(s) {
     return (s || '').toString().toLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -487,7 +486,6 @@ function productModal(p = null) {
   }
 
   function baseModelName(modelo) {
-    // Quita sufijos tipo " Sencillo", " Transparente", " Robotico", " Bryan"
     return modelo.replace(/\s+(Sencillo|Transparente|Rob[oó]tico|Bryan)$/i, '').trim();
   }
 
@@ -497,7 +495,7 @@ function productModal(p = null) {
       const sufijo = clasif ? clasif.replace(/\s+/g, '').toUpperCase() : '';
       return `COV-${clean.toUpperCase()}${sufijo ? '-' + sufijo : ''}`;
     }
-    const prefix = { Pantallas: 'PAN', Micas: 'MIC', Accesorios: 'ACC' }[cat] || 'GEN';
+    const prefix = { Pantallas: 'PAN', Micas: 'MIC', Accesorios: 'ACC', Baterias: 'BAT' }[cat] || 'GEN';
     return `${prefix}-${clean.toUpperCase()}`;
   }
 
@@ -508,12 +506,10 @@ function productModal(p = null) {
     return modelo;
   }
 
-  // Cargar sugerencias de modelos según categoría
   let allModelNames = [];
   function refreshSuggestions() {
     const cat = catSel.value;
     if (cat === 'Cover') {
-      // Mostrar modelos base sin sufijo de clasificación
       const covers = state.products.filter(p => p.categoria === 'Cover');
       const bases = covers.map(p => baseModelName(p.nombre.replace(/^Cover\s+/i, '')));
       allModelNames = [...new Set(bases)].sort();
@@ -536,29 +532,22 @@ function productModal(p = null) {
     $$('#modelSuggest > div').forEach(el => {
       el.addEventListener('click', () => {
         modeloInput.value = el.dataset.model;
-        selectedModel = el.dataset.model;
         suggestBox.classList.add('hidden');
       });
     });
   }
 
-  modeloInput.addEventListener('input', () => {
-    selectedModel = null;
-    showSuggestions(modeloInput.value);
-  });
-  modeloInput.addEventListener('focus', () => {
-    if (modeloInput.value) showSuggestions(modeloInput.value);
-  });
+  modeloInput.addEventListener('input', () => showSuggestions(modeloInput.value));
+  modeloInput.addEventListener('focus', () => { if (modeloInput.value) showSuggestions(modeloInput.value); });
   document.addEventListener('click', (e) => {
     if (!suggestBox.contains(e.target) && e.target !== modeloInput) suggestBox.classList.add('hidden');
-  }, { once: false });
+  });
 
   catSel.addEventListener('change', () => {
     const isCover = catSel.value === 'Cover';
     clasifWrap.classList.toggle('hidden', !isCover);
     nonCoverWrap.classList.toggle('hidden', isCover);
     refreshSuggestions();
-    // Reiniciar filas
     rowsWrap.innerHTML = '';
     if (isCover) addRow();
     else addNonCoverRow();
@@ -590,17 +579,6 @@ function productModal(p = null) {
     row.querySelector('.remove-row').addEventListener('click', () => {
       if (rowsWrap.children.length > 1) row.remove();
     });
-    // Auto precio según clasificación
-    row.querySelector('.clasif-sel').addEventListener('change', (e) => {
-      const precioInput = row.querySelector('.clasif-precio');
-      const val = e.target.value;
-      if (!precioInput.dataset.touched) {
-        precioInput.value = 4000; // todas las clasificaciones usan 4000
-      }
-    });
-    row.querySelector('.clasif-precio').addEventListener('input', (e) => {
-      e.target.dataset.touched = '1';
-    });
     checkDup();
   }
 
@@ -625,10 +603,8 @@ function productModal(p = null) {
     else addNonCoverRow();
   });
 
-  // Inicial
   addRow();
 
-  // Chequeo de duplicados: avisa cuántos se sumarán
   function checkDup() {
     if (catSel.value !== 'Cover') { dupWarn.classList.add('hidden'); return; }
     const modelo = cleanModelo(modeloInput.value);
@@ -805,6 +781,95 @@ window.deleteSale = async (id) => {
   } catch (err) { toast(err.message, 'error'); }
 };
 
+// ================= COMPRAS POR PIEZA =================
+function renderPurchases() {
+  const totalCosto = state.purchases.reduce((s, p) => s + p.costo, 0);
+  const vendidas = state.purchases.filter(p => p.fechaVenta).length;
+  const pendientes = state.purchases.length - vendidas;
+
+  $('#purchasesSummary').innerHTML = `
+    <div class="stat-card"><div class="stat-value text-brand-300">${fmt(totalCosto)}</div><div class="stat-label">Costo total</div></div>
+    <div class="stat-card"><div class="stat-value text-emerald-400">${vendidas}</div><div class="stat-label">Vendidas</div></div>
+    <div class="stat-card"><div class="stat-value text-yellow-400">${pendientes}</div><div class="stat-label">Pendientes</div></div>
+  `;
+
+  $('#purchasesTable').innerHTML = state.purchases.length === 0
+    ? '<tr><td colspan="6" class="text-center text-slate-400 py-6">Sin compras registradas</td></tr>'
+    : state.purchases.map(p => `
+      <tr class="border-b border-white/5 hover:bg-white/5">
+        <td class="py-2 px-2 font-mono text-xs">#${p.id}</td>
+        <td class="py-2 px-2">${p.modelo}</td>
+        <td class="py-2 px-2 text-right">${fmt(p.costo)}</td>
+        <td class="py-2 px-2 text-xs">${p.fechaCompra || '—'}</td>
+        <td class="py-2 px-2 text-xs">${p.fechaVenta ? `<span class="text-emerald-400">${p.fechaVenta}</span>` : '<span class="text-yellow-400">Pendiente</span>'}</td>
+        <td class="py-2 px-2 text-right">
+          <button class="text-brand-400 hover:text-brand-300 text-xs mr-2" onclick="editPurchase(${p.id})">Editar</button>
+          <button class="text-red-400 hover:text-red-300 text-xs" onclick="deletePurchase(${p.id})">Eliminar</button>
+        </td>
+      </tr>`).join('');
+}
+
+$('#addPurchaseBtn').addEventListener('click', () => purchaseModal());
+
+window.editPurchase = (id) => {
+  const p = state.purchases.find(x => x.id === id);
+  purchaseModal(p);
+};
+
+window.deletePurchase = async (id) => {
+  if (!confirm('¿Eliminar este registro de compra?')) return;
+  try {
+    await API('/purchases/' + id, { method: 'DELETE' });
+    await loadPurchases();
+    renderPurchases();
+    toast('Compra eliminada', 'success');
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+function purchaseModal(p = null) {
+  const isEdit = !!p;
+  p = p || { modelo: '', costo: 0, fechaCompra: new Date().toISOString().slice(0, 10), fechaVenta: '' };
+  showModal(`
+    <h3 class="text-lg font-bold mb-4">${isEdit ? 'Editar' : 'Registrar'} compra por pieza</h3>
+    <form id="purchaseForm" class="space-y-3">
+      <div>
+        <label class="text-xs text-slate-400 mb-1 block">Modelo</label>
+        <input name="modelo" value="${p.modelo}" required class="input" placeholder="Ej: 9A, NOTE 8, RM 9...">
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">Costo</label>
+          <input name="costo" type="number" min="0" value="${p.costo}" class="input">
+        </div>
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">Fecha compra</label>
+          <input name="fechaCompra" type="date" value="${p.fechaCompra || ''}" class="input">
+        </div>
+      </div>
+      <div>
+        <label class="text-xs text-slate-400 mb-1 block">Fecha venta (opcional)</label>
+        <input name="fechaVenta" type="date" value="${p.fechaVenta || ''}" class="input">
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="closeModal()" class="btn-secondary flex-1">Cancelar</button>
+        <button type="submit" class="btn-primary flex-1">${isEdit ? 'Guardar' : 'Registrar'}</button>
+      </div>
+    </form>
+  `);
+  $('#purchaseForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target));
+    try {
+      if (isEdit) await API('/purchases/' + p.id, { method: 'PUT', body: JSON.stringify(data) });
+      else await API('/purchases', { method: 'POST', body: JSON.stringify(data) });
+      await loadPurchases();
+      renderPurchases();
+      closeModal();
+      toast(isEdit ? 'Compra actualizada' : 'Compra registrada', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+
 // ================= USUARIOS =================
 function renderUsers() {
   $('#usersTable').innerHTML = state.users.length === 0
@@ -816,8 +881,8 @@ function renderUsers() {
         <td class="py-2 px-2"><span class="text-xs px-2 py-0.5 rounded-full bg-brand-500/20 text-brand-300">${u.rol}</span></td>
         <td class="py-2 px-2 text-right">
           ${u.usuario !== 'bryan' ? `
-            <button class="text-brand-400 hover:text-brand-300 text-xs mr-2" onclick="editUser(${u.id})">Editar</button>
-            <button class="text-red-400 hover:text-red-300 text-xs" onclick="deleteUser(${u.id})">Eliminar</button>
+            <button class="text-brand-400 hover:text-brand-300 text-xs mr-2" onclick="editUser('${u.id}')">Editar</button>
+            <button class="text-red-400 hover:text-red-300 text-xs" onclick="deleteUser('${u.id}')">Eliminar</button>
           ` : '<span class="text-xs text-slate-500">Principal</span>'}
         </td>
       </tr>`).join('');
@@ -875,11 +940,11 @@ function userModal(u = null) {
 
 // ================= RESET / LIMPIEZA =================
 $('#resetBtn').addEventListener('click', async () => {
-  if (!confirm('⚠️ Se borrarán TODOS los productos y TODAS las ventas.\nLos usuarios se conservan.\n\n¿Continuar?')) return;
+  if (!confirm('⚠️ Se borrarán TODOS los productos, ventas y compras.\nLos usuarios se conservan.\n\n¿Continuar?')) return;
   if (!confirm('Esta acción NO se puede deshacer. ¿Seguro?')) return;
   try {
     await API('/reset', { method: 'POST' });
-    await Promise.all([loadProducts(), loadSales()]);
+    await Promise.all([loadProducts(), loadSales(), loadPurchases()]);
     renderAll();
     toast('Todo restablecido a cero', 'success');
   } catch (err) { toast(err.message, 'error'); }

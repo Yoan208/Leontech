@@ -4,7 +4,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const os = require('os');
-const { MongoClient } = require('mongodb');
+const { MongoClient, ObjectId } = require('mongodb');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -21,11 +21,10 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // ====== CONEXIÓN A MONGODB ======
 let db;
-let client;
 
 async function connectDB() {
   if (db) return db;
-  client = new MongoClient(MONGODB_URI);
+  const client = new MongoClient(MONGODB_URI);
   await client.connect();
   db = client.db('lentech');
   console.log('✅ Conectado a MongoDB Atlas');
@@ -50,7 +49,9 @@ async function seedInitialData() {
   const counters = db.collection('counters');
   const c = await counters.findOne({ _id: 'main' });
   if (!c) {
-    await counters.insertOne({ _id: 'main', product: 1, sale: 1 });
+    await counters.insertOne({ _id: 'main', product: 1, sale: 1, purchase: 1 });
+  } else if (c.purchase === undefined) {
+    await counters.updateOne({ _id: 'main' }, { $set: { purchase: 1 } });
   }
 }
 
@@ -64,7 +65,6 @@ async function nextId(name) {
   return res.value ? res.value[name] : 1;
 }
 
-// Limpia la respuesta: elimina _id y deja solo id numérico
 function clean(doc) {
   if (!doc) return doc;
   const { _id, ...rest } = doc;
@@ -136,7 +136,6 @@ app.post('/api/users', auth, adminOnly, async (req, res) => {
 app.put('/api/users/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { ObjectId } = require('mongodb');
     const { nombre, usuario, password, rol } = req.body;
     const update = {};
     if (nombre) update.nombre = nombre;
@@ -151,7 +150,6 @@ app.put('/api/users/:id', auth, adminOnly, async (req, res) => {
 app.delete('/api/users/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { ObjectId } = require('mongodb');
     const user = await database.collection('users').findOne({ _id: new ObjectId(req.params.id) });
     if (user?.usuario === 'bryan') return res.status(400).json({ error: 'No puedes eliminar el usuario principal' });
     await database.collection('users').deleteOne({ _id: new ObjectId(req.params.id) });
@@ -271,7 +269,7 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
     const database = await connectDB();
     const { items, mode } = req.body;
     if (!Array.isArray(items)) return res.status(400).json({ error: 'Formato inválido' });
-    const validCats = ['Cover', 'Pantallas', 'Micas', 'Accesorios'];
+    const validCats = ['Cover', 'Pantallas', 'Micas', 'Accesorios', 'Baterias'];
     let added = 0, updated = 0;
     if (mode === 'replace') {
       await database.collection('products').deleteMany({});
@@ -382,13 +380,71 @@ app.delete('/api/sales/:id', auth, adminOnly, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ====== COMPRAS POR PIEZA ======
+app.get('/api/purchases', auth, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const list = await database.collection('purchases').find({}).sort({ id: -1 }).toArray();
+    res.json(list.map(clean));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/purchases', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { modelo, costo, fechaCompra, fechaVenta } = req.body;
+    if (!modelo) return res.status(400).json({ error: 'Falta el modelo' });
+    const id = await nextId('purchase');
+    const doc = {
+      id,
+      modelo,
+      costo: +costo || 0,
+      fechaCompra: fechaCompra || new Date().toISOString().slice(0, 10),
+      fechaVenta: fechaVenta || ''
+    };
+    await database.collection('purchases').insertOne(doc);
+    res.json(doc);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.put('/api/purchases/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const update = {};
+    if (req.body.modelo !== undefined) update.modelo = req.body.modelo;
+    if (req.body.costo !== undefined) update.costo = +req.body.costo;
+    if (req.body.fechaCompra !== undefined) update.fechaCompra = req.body.fechaCompra;
+    if (req.body.fechaVenta !== undefined) update.fechaVenta = req.body.fechaVenta;
+    await database.collection('purchases').updateOne({ id: +req.params.id }, { $set: update });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.delete('/api/purchases/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    await database.collection('purchases').deleteOne({ id: +req.params.id });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/purchases/clear', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    await database.collection('purchases').deleteMany({});
+    await database.collection('counters').updateOne({ _id: 'main' }, { $set: { purchase: 1 } });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // ====== RESET TOTAL ======
 app.post('/api/reset', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
     await database.collection('products').deleteMany({});
     await database.collection('sales').deleteMany({});
-    await database.collection('counters').updateOne({ _id: 'main' }, { $set: { product: 1, sale: 1 } });
+    await database.collection('purchases').deleteMany({});
+    await database.collection('counters').updateOne({ _id: 'main' }, { $set: { product: 1, sale: 1, purchase: 1 } });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
