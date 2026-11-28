@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LenTech · Taller de Reparaciones</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="icon" href="/img/logo.png" />
+  <link rel="stylesheet" href="/css/styles.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50:'#eef6ff',100:'#d9eaff',200:'#bcdaff',300:'#8ec2ff',400:'#599fff',500:'#337bff',600:'#1b5cf5',700:'#1447e1',800:'#173bb6',900:'#19368f' },
+            ink: { 900:'#0a0f1e', 800:'#121a30', 700:'#1b2540', 600:'#253354' }
+          },
+          fontFamily: { sans: ['Inter','system-ui','sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body class="bg-ink-900 text-slate-100 min-h-screen antialiased">
+
+  <!-- Fondo decorativo -->
+  <div class="fixed inset-0 -z-10 overflow-hidden">
+    <div class="absolute -top-40 -left-40 w-[500px] h-[500px] rounded-full bg-brand-600/20 blur-3xl"></div>
+    <div class="absolute bottom-0 right-0 w-[600px] h-[600px] rounded-full bg-brand-400/10 blur-3xl"></div>
+    <div class="absolute top-1/3 left-1/2 w-[400px] h-[400px] rounded-full bg-indigo-500/10 blur-3xl"></div>
+  </div>
+
+  <!-- LOGIN -->
+  <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md">
+      <div class="text-center mb-8">
+        <div class="inline-flex items-center justify-center w-24 h-24 rounded-2xl bg-white/5 backdrop-blur border border-white/10 mb-4 overflow-hidden">
+          <img src="/img/logo.png" alt="LenTech" class="w-full h-full object-contain p-2" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+          <span style="display:none" class="text-4xl">📱</span>
+        </div>
+        <h1 class="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-white to-brand-300 bg-clip-text text-transparent">LenTech</h1>
+        <p class="text-slate-400 text-sm mt-1">Sistema de Gestión para Taller</p>
+      </div>
+
+      <div class="bg-ink-800/70 backdrop-blur-xl rounded-2xl border border-white/10 p-6 shadow-2xl">
+        <h2 class="text-xl font-semibold mb-1">Iniciar sesión</h2>
+        <p class="text-slate-400 text-sm mb-5">Ingresa tus credenciales para continuar</p>
+        <form id="loginForm" class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium mb-1.5 text-slate-300">Usuario</label>
+            <input id="loginUser" type="text" required class="input" placeholder="bryan" autocomplete="username">
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1.5 text-slate-300">Contraseña</label>
+            <input id="loginPass" type="password" required class="input" placeholder="••••••••" autocomplete="current-password">
+          </div>
+          <button type="submit" class="btn-primary w-full">Entrar</button>
+          <p id="loginError" class="text-red-400 text-sm text-center hidden"></p>
+        </form>
+      </div>
+      <p class="text-center text-xs text-slate-500 mt-6">© 2024 LenTech · Todos los derechos reservados</p>
+    </div>
+  </div>
+
+  <!-- APP -->
+  <div id="appView" class="hidden min-h-screen flex">
+    <!-- Sidebar -->
+    <aside class="w-64 bg-ink-800/80 backdrop-blur-xl border-r border-white/5 flex flex-col fixed md:sticky top-0 h-screen z-30 -translate-x-full md:translate-x-0 transition-transform" id="sidebar">
+      <div class="p-5 border-b border-white/5 flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center">
+          <img src="/img/logo.png" alt="logo" class="w-full h-full object-contain p-1" onerror="this.style.display='none'">
+        </div>
+        <div>
+          <div class="font-bold text-lg leading-tight">LenTech</div>
+          <div class="text-xs text-slate-400">Panel de gestión</div>
+        </div>
+      </div>
+
+      <nav class="flex-1 p-3 space-y-1 overflow-y-auto" id="navMenu">
+        <button data-view="dashboard" class="nav-item">📊 <span>Dashboard</span></button>
+        <button data-view="pos" class="nav-item">🛒 <span>Punto de venta</span></button>
+        <button data-view="inventory" class="nav-item">📦 <span>Inventario</span></button>
+        <button data-view="sales" class="nav-item">💰 <span>Ventas</span></button>
+        <button data-view="users" class="nav-item admin-only hidden">👥 <span>Usuarios</span></button>
+      </nav>
+
+      <div class="p-3 border-t border-white/5">
+        <div class="flex items-center gap-3 px-2 py-2 rounded-lg bg-white/5 mb-2">
+          <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center font-bold" id="userInitial">?</div>
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-medium truncate" id="userName">—</div>
+            <div class="text-xs text-slate-400 truncate" id="userRole">—</div>
+          </div>
+        </div>
+        <button id="logoutBtn" class="w-full text-left text-sm text-red-400 hover:text-red-300 px-2 py-1.5 rounded hover:bg-red-500/10 transition">Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="sticky top-0 z-20 bg-ink-900/80 backdrop-blur-xl border-b border-white/5 px-4 md:px-8 py-3 flex items-center gap-3">
+        <button id="menuBtn" class="md:hidden btn-icon">☰</button>
+        <h1 id="pageTitle" class="text-xl font-bold">Dashboard</h1>
+        <div class="flex-1"></div>
+        <div class="hidden sm:block text-sm text-slate-400" id="netInfo"></div>
+      </header>
+
+      <div class="p-4 md:p-8 flex-1">
+        <!-- Dashboard -->
+        <section data-section="dashboard" class="view hidden space-y-6">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="statsGrid"></div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="card">
+              <h3 class="font-semibold mb-4">Productos con bajo stock</h3>
+              <div id="lowStockList" class="space-y-2"></div>
+            </div>
+            <div class="card">
+              <h3 class="font-semibold mb-4">Últimas ventas</h3>
+              <div id="recentSales" class="space-y-2"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- POS -->
+        <section data-section="pos" class="view hidden">
+          <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+            <div class="lg:col-span-3 space-y-4">
+              <div class="card">
+                <div class="flex flex-col sm:flex-row gap-3 mb-4">
+                  <input id="posSearch" class="input flex-1" placeholder="🔍 Buscar producto por nombre, SKU o modelo...">
+                  <select id="posCat" class="input sm:w-40">
+                    <option value="">Todas</option><option>Cover</option><option>Pantallas</option><option>Micas</option><option>Accesorios</option>
+                  </select>
+                </div>
+                <div id="posProducts" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[500px] overflow-y-auto pr-1"></div>
+              </div>
+            </div>
+            <div class="lg:col-span-2">
+              <div class="card sticky top-20">
+                <h3 class="font-semibold mb-3 flex items-center gap-2">🛒 Carrito</h3>
+                <div id="cartItems" class="space-y-2 min-h-[100px] max-h-[300px] overflow-y-auto"></div>
+                <div class="border-t border-white/10 mt-3 pt-3 space-y-1.5 text-sm">
+                  <div class="flex justify-between"><span class="text-slate-400">Total</span><span id="cartTotal" class="font-bold text-lg text-brand-300">$0.00</span></div>
+                  <div class="flex justify-between"><span class="text-slate-400">Costo</span><span id="cartCost" class="text-slate-300">$0.00</span></div>
+                  <div class="flex justify-between"><span class="text-slate-400">Ganancia</span><span id="cartProfit" class="text-emerald-400 font-semibold">$0.00</span></div>
+                </div>
+                <button id="checkoutBtn" class="btn-primary w-full mt-4">Finalizar venta</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Inventario -->
+        <section data-section="inventory" class="view hidden space-y-4">
+          <div class="card">
+            <div class="flex flex-col md:flex-row gap-3">
+              <input id="invSearch" class="input flex-1" placeholder="🔍 Buscar por nombre, SKU o modelo...">
+              <select id="invCat" class="input md:w-40">
+                <option value="">Todas</option><option>Cover</option><option>Pantallas</option><option>Micas</option><option>Accesorios</option>
+              </select>
+              <select id="invStock" class="input md:w-40">
+                <option value="">Todo stock</option><option value="low">Bajo stock</option><option value="out">Sin stock</option>
+              </select>
+              <button id="addProductBtn" class="btn-primary admin-only">+ Agregar</button>
+            </div>
+          </div>
+          <div class="card overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-left text-slate-400 border-b border-white/10">
+                  <th class="py-2 px-2">SKU</th>
+                  <th class="py-2 px-2">Nombre</th>
+                  <th class="py-2 px-2">Categoría</th>
+                  <th class="py-2 px-2 text-right">Costo</th>
+                  <th class="py-2 px-2 text-right">Precio</th>
+                  <th class="py-2 px-2 text-right">Stock</th>
+                  <th class="py-2 px-2 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="invTable"></tbody>
+            </table>
+          </div>
+          <div class="card admin-only">
+            <h3 class="font-semibold mb-3">Importar / Exportar</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="space-y-2">
+                <input type="file" id="importFile" accept=".csv,.json" class="input text-sm">
+                <select id="importMode" class="input text-sm">
+                  <option value="merge">Sumar al stock existente</option>
+                  <option value="replace">Reemplazar inventario</option>
+                </select>
+                <button id="importBtn" class="btn-secondary w-full">Importar archivo</button>
+              </div>
+              <div class="space-y-2">
+                <button id="exportJson" class="btn-secondary w-full">Exportar JSON</button>
+                <button id="exportCsv" class="btn-secondary w-full">Exportar CSV</button>
+                <button id="downloadTemplate" class="btn-secondary w-full">Descargar plantilla CSV</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Ventas -->
+        <section data-section="sales" class="view hidden space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4" id="salesStats"></div>
+          <div class="card overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-left text-slate-400 border-b border-white/10">
+                  <th class="py-2 px-2">#</th>
+                  <th class="py-2 px-2">Fecha</th>
+                  <th class="py-2 px-2">Vendedor</th>
+                  <th class="py-2 px-2 text-right">Total</th>
+                  <th class="py-2 px-2 text-right">Ganancia</th>
+                  <th class="py-2 px-2 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="salesTable"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Usuarios -->
+        <section data-section="users" class="view hidden space-y-4">
+          <div class="flex justify-between items-center">
+            <h2 class="text-lg font-semibold">Gestión de usuarios</h2>
+            <button id="addUserBtn" class="btn-primary">+ Nuevo usuario</button>
+          </div>
+          <div class="card overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-left text-slate-400 border-b border-white/10">
+                  <th class="py-2 px-2">Nombre</th>
+                  <th class="py-2 px-2">Usuario</th>
+                  <th class="py-2 px-2">Rol</th>
+                  <th class="py-2 px-2 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="usersTable"></tbody>
+            </table>
+          </div>
+          <div class="card border-red-500/30">
+            <h3 class="font-semibold text-red-400 mb-2">Zona de peligro</h3>
+            <p class="text-sm text-slate-400 mb-3">Restablece el sistema a cero. Los usuarios se conservan siempre.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button id="clearInvBtn" class="btn-danger">Vaciar inventario</button>
+              <button id="clearSalesBtn" class="btn-danger">Vaciar ventas</button>
+              <button id="resetBtn" class="btn-danger">Reset total (todo a cero)</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modales -->
+  <div id="modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-ink-800 rounded-2xl border border-white/10 w-full max-w-lg p-6" id="modalContent"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-[60] space-y-2"></div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
