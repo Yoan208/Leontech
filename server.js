@@ -4,7 +4,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const os = require('os');
-const { MongoClient, ObjectId } = require('mongodb');
+const { MongoClient } = require('mongodb');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -47,7 +47,6 @@ async function seedInitialData() {
     });
     console.log('👤 Usuario admin creado: bryan / lentech');
   }
-  // Contadores
   const counters = db.collection('counters');
   const c = await counters.findOne({ _id: 'main' });
   if (!c) {
@@ -63,6 +62,13 @@ async function nextId(name) {
     { returnDocument: 'after' }
   );
   return res.value ? res.value[name] : 1;
+}
+
+// Limpia la respuesta: elimina _id y deja solo id numérico
+function clean(doc) {
+  if (!doc) return doc;
+  const { _id, ...rest } = doc;
+  return rest;
 }
 
 // ====== AUTH MIDDLEWARE ======
@@ -130,6 +136,7 @@ app.post('/api/users', auth, adminOnly, async (req, res) => {
 app.put('/api/users/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
+    const { ObjectId } = require('mongodb');
     const { nombre, usuario, password, rol } = req.body;
     const update = {};
     if (nombre) update.nombre = nombre;
@@ -144,6 +151,7 @@ app.put('/api/users/:id', auth, adminOnly, async (req, res) => {
 app.delete('/api/users/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
+    const { ObjectId } = require('mongodb');
     const user = await database.collection('users').findOne({ _id: new ObjectId(req.params.id) });
     if (user?.usuario === 'bryan') return res.status(400).json({ error: 'No puedes eliminar el usuario principal' });
     await database.collection('users').deleteOne({ _id: new ObjectId(req.params.id) });
@@ -155,8 +163,8 @@ app.delete('/api/users/:id', auth, adminOnly, async (req, res) => {
 app.get('/api/products', auth, async (req, res) => {
   try {
     const database = await connectDB();
-    const products = await database.collection('products').find({}).sort({ sku: 1 }).toArray();
-    res.json(products.map(p => ({ ...p, id: p._id.toString(), _id: undefined })));
+    const products = await database.collection('products').find({}).sort({ id: 1 }).toArray();
+    res.json(products.map(clean));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -173,8 +181,8 @@ app.post('/api/products', auth, adminOnly, async (req, res) => {
       costo: +costo || 0, precio: +precio || 0,
       stock: +stock || 0, stockMin: +stockMin || 2
     };
-    const r = await database.collection('products').insertOne(doc);
-    res.json({ ...doc, id: r.insertedId.toString() });
+    await database.collection('products').insertOne(doc);
+    res.json(doc);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -190,12 +198,12 @@ app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
         { $inc: { stock: +stock || 0 }, $set: { ...(costo > 0 ? { costo: +costo } : {}), ...(precio > 0 ? { precio: +precio } : {}) } }
       );
       const updated = await database.collection('products').findOne({ _id: existing._id });
-      return res.json({ merged: true, product: { ...updated, id: updated._id.toString(), _id: undefined } });
+      return res.json({ merged: true, product: clean(updated) });
     }
     const id = await nextId('product');
     const doc = { id, sku, nombre, categoria, costo: +costo || 0, precio: +precio || 0, stock: +stock || 0, stockMin: +stockMin || 2 };
-    const r = await database.collection('products').insertOne(doc);
-    res.json({ merged: false, product: { ...doc, id: r.insertedId.toString() } });
+    await database.collection('products').insertOne(doc);
+    res.json({ merged: false, product: doc });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -215,12 +223,12 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
           { $inc: { stock: +stock || 0 }, $set: { ...(costo > 0 ? { costo: +costo } : {}), ...(precio > 0 ? { precio: +precio } : {}) } }
         );
         const updated = await database.collection('products').findOne({ _id: existing._id });
-        results.push({ merged: true, product: { ...updated, id: updated._id.toString(), _id: undefined } });
+        results.push({ merged: true, product: clean(updated) });
       } else {
         const id = await nextId('product');
         const doc = { id, sku, nombre, categoria, costo: +costo || 0, precio: +precio || 0, stock: +stock || 0, stockMin: +stockMin || 2 };
-        const r = await database.collection('products').insertOne(doc);
-        results.push({ merged: false, product: { ...doc, id: r.insertedId.toString() } });
+        await database.collection('products').insertOne(doc);
+        results.push({ merged: false, product: doc });
       }
     }
     res.json({ ok: true, results });
@@ -230,12 +238,12 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
 app.put('/api/products/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { id } = req.params;
+    const numericId = +req.params.id;
     const update = {};
     ['sku','nombre','categoria','costo','precio','stock','stockMin'].forEach(k => {
       if (req.body[k] !== undefined) update[k] = isNaN(+req.body[k]) ? req.body[k] : +req.body[k];
     });
-    await database.collection('products').updateOne({ id: +id }, { $set: update });
+    await database.collection('products').updateOne({ id: numericId }, { $set: update });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -243,7 +251,8 @@ app.put('/api/products/:id', auth, adminOnly, async (req, res) => {
 app.delete('/api/products/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    await database.collection('products').deleteOne({ id: +req.params.id });
+    const numericId = +req.params.id;
+    await database.collection('products').deleteOne({ id: numericId });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -305,7 +314,7 @@ app.get('/api/sales', auth, async (req, res) => {
   try {
     const database = await connectDB();
     const sales = await database.collection('sales').find({}).sort({ id: -1 }).toArray();
-    res.json(sales.map(s => ({ ...s, _id: undefined })));
+    res.json(sales.map(clean));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -343,7 +352,7 @@ app.post('/api/sales', auth, async (req, res) => {
       ganancia: total - costoTotal
     };
     await database.collection('sales').insertOne(sale);
-    res.json({ ...sale, _id: undefined });
+    res.json(clean(sale));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -360,14 +369,15 @@ app.delete('/api/sales/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
     const { restore } = req.query;
-    const sale = await database.collection('sales').findOne({ id: +req.params.id });
+    const numericId = +req.params.id;
+    const sale = await database.collection('sales').findOne({ id: numericId });
     if (!sale) return res.status(404).json({ error: 'Venta no encontrada' });
     if (restore === 'true') {
       for (const it of sale.items) {
         await database.collection('products').updateOne({ id: it.productId }, { $inc: { stock: it.qty } });
       }
     }
-    await database.collection('sales').deleteOne({ id: +req.params.id });
+    await database.collection('sales').deleteOne({ id: numericId });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
