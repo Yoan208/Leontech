@@ -169,7 +169,7 @@ app.get('/api/products', auth, async (req, res) => {
 app.post('/api/products', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { sku, nombre, categoria, costo, precio, stock, stockMin } = req.body;
+    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion } = req.body;
     if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
     const exists = await database.collection('products').findOne({ sku });
     if (exists) return res.status(400).json({ error: 'SKU ya existe' });
@@ -177,7 +177,9 @@ app.post('/api/products', auth, adminOnly, async (req, res) => {
     const doc = {
       id, sku, nombre, categoria,
       costo: +costo || 0, precio: +precio || 0,
-      stock: +stock || 0, stockMin: +stockMin || 2
+      stock: +stock || 0, stockMin: +stockMin || 2,
+      caja: caja || '',
+      ubicacion: ubicacion || 'Taller'
     };
     await database.collection('products').insertOne(doc);
     res.json(doc);
@@ -187,19 +189,30 @@ app.post('/api/products', auth, adminOnly, async (req, res) => {
 app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { sku, nombre, categoria, costo, precio, stock, stockMin } = req.body;
+    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion } = req.body;
     if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
     const existing = await database.collection('products').findOne({ sku });
     if (existing) {
+      const setFields = {};
+      if (costo > 0) setFields.costo = +costo;
+      if (precio > 0) setFields.precio = +precio;
+      if (caja !== undefined) setFields.caja = caja;
+      if (ubicacion !== undefined) setFields.ubicacion = ubicacion;
       await database.collection('products').updateOne(
         { _id: existing._id },
-        { $inc: { stock: +stock || 0 }, $set: { ...(costo > 0 ? { costo: +costo } : {}), ...(precio > 0 ? { precio: +precio } : {}) } }
+        { $inc: { stock: +stock || 0 }, $set: setFields }
       );
       const updated = await database.collection('products').findOne({ _id: existing._id });
       return res.json({ merged: true, product: clean(updated) });
     }
     const id = await nextId('product');
-    const doc = { id, sku, nombre, categoria, costo: +costo || 0, precio: +precio || 0, stock: +stock || 0, stockMin: +stockMin || 2 };
+    const doc = {
+      id, sku, nombre, categoria,
+      costo: +costo || 0, precio: +precio || 0,
+      stock: +stock || 0, stockMin: +stockMin || 2,
+      caja: caja || '',
+      ubicacion: ubicacion || 'Taller'
+    };
     await database.collection('products').insertOne(doc);
     res.json({ merged: false, product: doc });
   } catch (err) { res.status(500).json({ error: err.message }); }
@@ -212,19 +225,30 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
     if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Sin items' });
     const results = [];
     for (const it of items) {
-      const { sku, nombre, categoria, costo, precio, stock, stockMin } = it;
+      const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion } = it;
       if (!sku || !nombre || !categoria) continue;
       const existing = await database.collection('products').findOne({ sku });
       if (existing) {
+        const setFields = {};
+        if (costo > 0) setFields.costo = +costo;
+        if (precio > 0) setFields.precio = +precio;
+        if (caja !== undefined) setFields.caja = caja;
+        if (ubicacion !== undefined) setFields.ubicacion = ubicacion;
         await database.collection('products').updateOne(
           { _id: existing._id },
-          { $inc: { stock: +stock || 0 }, $set: { ...(costo > 0 ? { costo: +costo } : {}), ...(precio > 0 ? { precio: +precio } : {}) } }
+          { $inc: { stock: +stock || 0 }, $set: setFields }
         );
         const updated = await database.collection('products').findOne({ _id: existing._id });
         results.push({ merged: true, product: clean(updated) });
       } else {
         const id = await nextId('product');
-        const doc = { id, sku, nombre, categoria, costo: +costo || 0, precio: +precio || 0, stock: +stock || 0, stockMin: +stockMin || 2 };
+        const doc = {
+          id, sku, nombre, categoria,
+          costo: +costo || 0, precio: +precio || 0,
+          stock: +stock || 0, stockMin: +stockMin || 2,
+          caja: caja || '',
+          ubicacion: ubicacion || 'Taller'
+        };
         await database.collection('products').insertOne(doc);
         results.push({ merged: false, product: doc });
       }
@@ -238,7 +262,7 @@ app.put('/api/products/:id', auth, adminOnly, async (req, res) => {
     const database = await connectDB();
     const numericId = +req.params.id;
     const update = {};
-    ['sku','nombre','categoria','costo','precio','stock','stockMin'].forEach(k => {
+    ['sku','nombre','categoria','costo','precio','stock','stockMin','caja','ubicacion'].forEach(k => {
       if (req.body[k] !== undefined) update[k] = isNaN(+req.body[k]) ? req.body[k] : +req.body[k];
     });
     await database.collection('products').updateOne({ id: numericId }, { $set: update });
@@ -289,7 +313,9 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
               costo: +it.costo || existing.costo,
               precio: +it.precio || existing.precio,
               stock: mode === 'merge' ? existing.stock + (+it.stock || 0) : (+it.stock || 0),
-              stockMin: +it.stockMin || existing.stockMin
+              stockMin: +it.stockMin || existing.stockMin,
+              caja: it.caja !== undefined ? it.caja : existing.caja,
+              ubicacion: it.ubicacion !== undefined ? it.ubicacion : existing.ubicacion
           } }
         );
         updated++;
@@ -298,7 +324,9 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
         await database.collection('products').insertOne({
           id, sku, nombre: it.nombre, categoria: cat,
           costo: +it.costo || 0, precio: +it.precio || 0,
-          stock: +it.stock || 0, stockMin: +it.stockMin || 0
+          stock: +it.stock || 0, stockMin: +it.stockMin || 0,
+          caja: it.caja || '',
+          ubicacion: it.ubicacion || 'Taller'
         });
         added++;
       }

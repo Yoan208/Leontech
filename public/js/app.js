@@ -199,7 +199,7 @@ function renderPosProducts() {
         <div class="flex justify-between items-start gap-2">
           <div class="min-w-0">
             <div class="text-sm font-medium truncate">${p.nombre}</div>
-            <div class="text-xs text-slate-400">${p.sku} · ${p.categoria}</div>
+            <div class="text-xs text-slate-400">${p.sku} · ${p.categoria}${p.caja ? ' · Caja ' + p.caja : ''}</div>
           </div>
           <div class="text-right shrink-0">
             <div class="text-sm font-bold text-brand-300">${fmt(p.precio)}</div>
@@ -320,7 +320,7 @@ function renderInventory() {
     return true;
   });
   $('#invTable').innerHTML = list.length === 0
-    ? '<tr><td colspan="7" class="text-center text-slate-400 py-6">Sin resultados</td></tr>'
+    ? '<tr><td colspan="9" class="text-center text-slate-400 py-6">Sin resultados</td></tr>'
     : list.map(p => `
       <tr class="border-b border-white/5 hover:bg-white/5">
         <td class="py-2 px-2 font-mono text-xs text-slate-400">${p.sku}</td>
@@ -329,6 +329,8 @@ function renderInventory() {
         <td class="py-2 px-2 text-right">${fmt(p.costo)}</td>
         <td class="py-2 px-2 text-right font-medium">${fmt(p.precio)}</td>
         <td class="py-2 px-2 text-right ${p.stock === 0 ? 'text-red-400' : p.stock <= p.stockMin ? 'text-yellow-400' : ''}">${p.stock}</td>
+        <td class="py-2 px-2 text-right text-xs">${p.caja || '—'}</td>
+        <td class="py-2 px-2 text-xs">${p.ubicacion || 'Taller'}</td>
         <td class="py-2 px-2 text-right admin-only ${state.user.rol !== 'Administrador' ? 'hidden' : ''}">
           <button class="text-brand-400 hover:text-brand-300 text-xs mr-2" onclick="editProduct(${p.id})">Editar</button>
           <button class="text-red-400 hover:text-red-300 text-xs" onclick="deleteProduct(${p.id})">Eliminar</button>
@@ -399,6 +401,19 @@ function productModal(p = null) {
             <input name="costo" type="number" min="0" value="${p.costo}" class="input">
           </div>
         </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">N° de caja</label>
+            <input name="caja" value="${p.caja || ''}" class="input" placeholder="Ej: C-01">
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">Ubicación</label>
+            <select name="ubicacion" class="input">
+              <option ${p.ubicacion==='Taller'?'selected':''}>Taller</option>
+              <option ${p.ubicacion==='Brayan'?'selected':''}>Brayan</option>
+            </select>
+          </div>
+        </div>
         <div>
           <label class="text-xs text-slate-400 mb-1 block">Stock mínimo</label>
           <input name="stockMin" type="number" min="0" value="${p.stockMin}" class="input">
@@ -439,22 +454,49 @@ function productModal(p = null) {
         <div id="modelSuggest" class="hidden absolute z-10 left-0 right-0 mt-1 bg-ink-700 border border-white/10 rounded-lg max-h-40 overflow-y-auto"></div>
       </div>
 
-      <div id="clasifWrap">
+      <div id="coverWrap">
         <label class="text-xs text-slate-400 mb-1 block">Clasificaciones</label>
         <div id="rowsWrap" class="space-y-2"></div>
         <button type="button" id="addRowBtn" class="btn-secondary text-xs mt-2">+ Añadir clasificación</button>
       </div>
 
-      <div id="nonCoverWrap" class="hidden">
+      <div id="nonCoverWrap" class="hidden space-y-2">
         <div class="grid grid-cols-2 gap-2">
           <div>
-            <label class="text-xs text-slate-400 mb-1 block">SKU / código</label>
-            <input id="fSku" type="text" placeholder="Auto si vacío" class="input">
+            <label class="text-xs text-slate-400 mb-1 block">Precio de compra</label>
+            <input id="fCosto" type="number" min="0" value="0" class="input">
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">Precio de venta</label>
+            <input id="fPrecio" type="number" min="0" value="0" class="input">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">N° de caja</label>
+            <input id="fCaja" type="text" placeholder="Ej: C-01" class="input">
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">Ubicación</label>
+            <select id="fUbicacion" class="input">
+              <option>Taller</option>
+              <option>Brayan</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">Cantidad</label>
+            <input id="fQty" type="number" min="0" value="1" class="input">
           </div>
           <div>
             <label class="text-xs text-slate-400 mb-1 block">Stock mínimo</label>
             <input id="fStockMin" type="number" min="0" value="2" class="input">
           </div>
+        </div>
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">SKU / código (opcional)</label>
+          <input id="fSku" type="text" placeholder="Auto si vacío" class="input">
         </div>
       </div>
 
@@ -471,7 +513,7 @@ function productModal(p = null) {
   const modeloInput = $('#fModelo');
   const suggestBox = $('#modelSuggest');
   const rowsWrap = $('#rowsWrap');
-  const clasifWrap = $('#clasifWrap');
+  const coverWrap = $('#coverWrap');
   const nonCoverWrap = $('#nonCoverWrap');
   const dupWarn = $('#dupWarning');
 
@@ -503,6 +545,9 @@ function productModal(p = null) {
     if (cat === 'Cover') {
       return clasif ? `Cover ${modelo} ${clasif}` : `Cover ${modelo}`;
     }
+    if (cat === 'Pantallas') {
+      return `Pantalla - ${modelo}`;
+    }
     return modelo;
   }
 
@@ -513,6 +558,12 @@ function productModal(p = null) {
       const covers = state.products.filter(p => p.categoria === 'Cover');
       const bases = covers.map(p => baseModelName(p.nombre.replace(/^Cover\s+/i, '')));
       allModelNames = [...new Set(bases)].sort();
+    } else if (cat === 'Pantallas') {
+      const covers = state.products.filter(p => p.categoria === 'Cover');
+      const bases = covers.map(p => baseModelName(p.nombre.replace(/^Cover\s+/i, '')));
+      const pantallas = state.products.filter(p => p.categoria === 'Pantallas');
+      const pantBases = pantallas.map(p => p.nombre.replace(/^Pantalla\s*-\s*/i, '').trim());
+      allModelNames = [...new Set([...bases, ...pantBases])].sort();
     } else {
       const list = state.products.filter(p => p.categoria === cat);
       allModelNames = [...new Set(list.map(p => p.nombre))].sort();
@@ -545,12 +596,11 @@ function productModal(p = null) {
 
   catSel.addEventListener('change', () => {
     const isCover = catSel.value === 'Cover';
-    clasifWrap.classList.toggle('hidden', !isCover);
+    coverWrap.classList.toggle('hidden', !isCover);
     nonCoverWrap.classList.toggle('hidden', isCover);
     refreshSuggestions();
     rowsWrap.innerHTML = '';
     if (isCover) addRow();
-    else addNonCoverRow();
   });
 
   function addRow() {
@@ -582,27 +632,7 @@ function productModal(p = null) {
     checkDup();
   }
 
-  function addNonCoverRow() {
-    const row = document.createElement('div');
-    row.className = 'grid grid-cols-12 gap-2 items-end';
-    row.innerHTML = `
-      <div class="col-span-6">
-        <label class="text-xs text-slate-400 mb-1 block">Cantidad</label>
-        <input type="number" min="0" value="1" class="input nc-qty">
-      </div>
-      <div class="col-span-6">
-        <label class="text-xs text-slate-400 mb-1 block">Precio venta</label>
-        <input type="number" min="0" value="0" class="input nc-precio">
-      </div>
-    `;
-    rowsWrap.appendChild(row);
-  }
-
-  $('#addRowBtn').addEventListener('click', () => {
-    if (catSel.value === 'Cover') addRow();
-    else addNonCoverRow();
-  });
-
+  $('#addRowBtn').addEventListener('click', () => addRow());
   addRow();
 
   function checkDup() {
@@ -649,7 +679,8 @@ function productModal(p = null) {
           costo: 0,
           precio: precio || 4000,
           stock: qty,
-          stockMin: 2
+          stockMin: 2,
+          ubicacion: 'Taller'
         });
       }
       if (!items.length) return toast('Agrega al menos una clasificación con cantidad', 'error');
@@ -663,14 +694,19 @@ function productModal(p = null) {
         toast(`${created} nuevo(s), ${merged} suma(n) de stock`, 'success');
       } catch (err) { toast(err.message, 'error'); }
     } else {
-      const qty = +$('.nc-qty', rowsWrap).value || 0;
-      const precio = +$('.nc-precio', rowsWrap).value || 0;
+      const costo = +$('#fCosto').value || 0;
+      const precio = +$('#fPrecio').value || 0;
+      const caja = $('#fCaja').value.trim();
+      const ubicacion = $('#fUbicacion').value;
+      const qty = +$('#fQty').value || 0;
+      const stockMin = +$('#fStockMin').value || 2;
       let sku = $('#fSku').value.trim();
       if (!sku) sku = buildSku(cat, modeloRaw, null);
-      const stockMin = +$('#fStockMin').value || 2;
+      const nombre = modelName(cat, modeloRaw, null);
       const payload = {
-        sku, nombre: modeloRaw, categoria: cat,
-        costo: 0, precio, stock: qty, stockMin
+        sku, nombre, categoria: cat,
+        costo, precio, stock: qty, stockMin,
+        caja, ubicacion
       };
       try {
         const res = await API('/products/upsert', { method: 'POST', body: JSON.stringify(payload) });
@@ -708,7 +744,8 @@ $('#importBtn').addEventListener('click', async () => {
           items.push({
             sku: obj.sku, nombre: obj.nombre, categoria: obj.categoria || obj.category || 'Accesorios',
             costo: +obj.costo || +obj.cost || 0, precio: +obj.precio || +obj.price || 0,
-            stock: +obj.stock || +obj.cantidad || 0, stockMin: +obj.stockmin || +obj.stock_min || 0
+            stock: +obj.stock || +obj.cantidad || 0, stockMin: +obj.stockmin || +obj.stock_min || 0,
+            caja: obj.caja || '', ubicacion: obj.ubicacion || 'Taller'
           });
         }
       }
@@ -735,12 +772,12 @@ $('#exportJson').addEventListener('click', () => {
   downloadFile(JSON.stringify({ products: state.products }, null, 2), 'inventario.json', 'application/json');
 });
 $('#exportCsv').addEventListener('click', () => {
-  const headers = ['sku','nombre','categoria','costo','precio','stock','stockMin'];
+  const headers = ['sku','nombre','categoria','costo','precio','stock','stockMin','caja','ubicacion'];
   const rows = state.products.map(p => headers.map(h => `"${p[h] ?? ''}"`).join(','));
   downloadFile([headers.join(','), ...rows].join('\n'), 'inventario.csv', 'text/csv');
 });
 $('#downloadTemplate').addEventListener('click', () => {
-  const csv = 'sku,nombre,categoria,costo,precio,stock,stockMin\nCOV-100,Cover iPhone 14 Silicona,Cover,2.5,8,20,5\nPAN-100,Pantalla Samsung A53,Pantallas,30,65,5,2';
+  const csv = 'sku,nombre,categoria,costo,precio,stock,stockMin,caja,ubicacion\nCOV-100,Cover iPhone 14 Silicona,Cover,2.5,8,20,5,C-01,Taller\nPAN-100,Pantalla Samsung A53,Pantallas,30,65,5,2,C-02,Brayan';
   downloadFile(csv, 'plantilla_productos.csv', 'text/csv');
 });
 
