@@ -1,52 +1,71 @@
+require('dotenv').config();
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const os = require('os');
+const { MongoClient, ObjectId } = require('mongodb');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const JWT_SECRET = 'lentech-secret-key-change-me-2024';
-const DATA_DIR = path.join(__dirname, 'data');
-const DB_FILE = path.join(DATA_DIR, 'db.json');
+const JWT_SECRET = process.env.JWT_SECRET || 'lentech-secret-key-change-me-2024';
+const MONGODB_URI = process.env.MONGODB_URI;
 
-if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-
-function defaultDB() {
-  const hash = (p) => bcrypt.hashSync(p, 10);
-  return {
-    users: [
-      { id: 1, nombre: 'Bryan', usuario: 'bryan', password: hash('lentech'), rol: 'Administrador', createdAt: new Date().toISOString() }
-    ],
-    products: [],
-    sales: [],
-    counters: { product: 1, sale: 1, user: 2 }
-  };
-}
-
-function loadDB() {
-  if (!fs.existsSync(DB_FILE)) {
-    const db = defaultDB();
-    fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
-    return db;
-  }
-  try {
-    return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-  } catch {
-    const db = defaultDB();
-    fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
-    return db;
-  }
-}
-
-function saveDB(db) {
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+if (!MONGODB_URI) {
+  console.error('Falta MONGODB_URI en .env');
+  process.exit(1);
 }
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+// ====== CONEXIÓN A MONGODB ======
+let db;
+let client;
+
+async function connectDB() {
+  if (db) return db;
+  client = new MongoClient(MONGODB_URI);
+  await client.connect();
+  db = client.db('lentech');
+  console.log('✅ Conectado a MongoDB Atlas');
+  await seedInitialData();
+  return db;
+}
+
+async function seedInitialData() {
+  const users = db.collection('users');
+  const count = await users.countDocuments();
+  if (count === 0) {
+    const hash = bcrypt.hashSync('lentech', 10);
+    await users.insertOne({
+      nombre: 'Bryan',
+      usuario: 'bryan',
+      password: hash,
+      rol: 'Administrador',
+      createdAt: new Date().toISOString()
+    });
+    console.log('👤 Usuario admin creado: bryan / lentech');
+  }
+  // Contadores
+  const counters = db.collection('counters');
+  const c = await counters.findOne({ _id: 'main' });
+  if (!c) {
+    await counters.insertOne({ _id: 'main', product: 1, sale: 1 });
+  }
+}
+
+async function nextId(name) {
+  const counters = db.collection('counters');
+  const res = await counters.findOneAndUpdate(
+    { _id: 'main' },
+    { $inc: { [name]: 1 } },
+    { returnDocument: 'after' }
+  );
+  return res.value ? res.value[name] : 1;
+}
+
+// ====== AUTH MIDDLEWARE ======
 function auth(req, res, next) {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (!token) return res.status(401).json({ error: 'No autorizado' });
@@ -64,292 +83,307 @@ function adminOnly(req, res, next) {
 }
 
 // ====== AUTH ======
-app.post('/api/login', (req, res) => {
-  const { usuario, password } = req.body;
-  const db = loadDB();
-  const user = db.users.find(u => u.usuario === usuario);
-  if (!user || !bcrypt.compareSync(password, user.password)) {
-    return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
+app.post('/api/login', async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { usuario, password } = req.body;
+    const user = await database.collection('users').findOne({ usuario });
+    if (!user || !bcrypt.compareSync(password, user.password)) {
+      return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
+    }
+    const token = jwt.sign(
+      { id: user._id.toString(), usuario: user.usuario, rol: user.rol, nombre: user.nombre },
+      JWT_SECRET,
+      { expiresIn: '12h' }
+    );
+    res.json({ token, user: { id: user._id.toString(), nombre: user.nombre, usuario: user.usuario, rol: user.rol } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-  const token = jwt.sign({ id: user.id, usuario: user.usuario, rol: user.rol, nombre: user.nombre }, JWT_SECRET, { expiresIn: '12h' });
-  res.json({ token, user: { id: user.id, nombre: user.nombre, usuario: user.usuario, rol: user.rol } });
 });
 
 app.get('/api/me', auth, (req, res) => res.json(req.user));
 
 // ====== USUARIOS ======
-app.get('/api/users', auth, adminOnly, (req, res) => {
-  const db = loadDB();
-  res.json(db.users.map(({ password, ...u }) => u));
+app.get('/api/users', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const users = await database.collection('users').find({}, { projection: { password: 0 } }).toArray();
+    res.json(users.map(u => ({ ...u, id: u._id.toString(), _id: undefined })));
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post('/api/users', auth, adminOnly, (req, res) => {
-  const { nombre, usuario, password, rol } = req.body;
-  if (!nombre || !usuario || !password || !rol) return res.status(400).json({ error: 'Datos incompletos' });
-  const db = loadDB();
-  if (db.users.some(u => u.usuario === usuario)) return res.status(400).json({ error: 'Ese usuario ya existe' });
-  const user = { id: db.counters.user++, nombre, usuario, password: bcrypt.hashSync(password, 10), rol, createdAt: new Date().toISOString() };
-  db.users.push(user);
-  saveDB(db);
-  const { password: _, ...safe } = user;
-  res.json(safe);
+app.post('/api/users', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { nombre, usuario, password, rol } = req.body;
+    if (!nombre || !usuario || !password || !rol) return res.status(400).json({ error: 'Datos incompletos' });
+    const exists = await database.collection('users').findOne({ usuario });
+    if (exists) return res.status(400).json({ error: 'Ese usuario ya existe' });
+    const result = await database.collection('users').insertOne({
+      nombre, usuario, password: bcrypt.hashSync(password, 10), rol, createdAt: new Date().toISOString()
+    });
+    res.json({ id: result.insertedId.toString(), nombre, usuario, rol });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.put('/api/users/:id', auth, adminOnly, (req, res) => {
-  const db = loadDB();
-  const user = db.users.find(u => u.id === +req.params.id);
-  if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
-  const { nombre, usuario, password, rol } = req.body;
-  if (nombre) user.nombre = nombre;
-  if (usuario) user.usuario = usuario;
-  if (rol) user.rol = rol;
-  if (password) user.password = bcrypt.hashSync(password, 10);
-  saveDB(db);
-  const { password: _, ...safe } = user;
-  res.json(safe);
+app.put('/api/users/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { nombre, usuario, password, rol } = req.body;
+    const update = {};
+    if (nombre) update.nombre = nombre;
+    if (usuario) update.usuario = usuario;
+    if (rol) update.rol = rol;
+    if (password) update.password = bcrypt.hashSync(password, 10);
+    await database.collection('users').updateOne({ _id: new ObjectId(req.params.id) }, { $set: update });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.delete('/api/users/:id', auth, adminOnly, (req, res) => {
-  const db = loadDB();
-  const id = +req.params.id;
-  if (db.users.find(u => u.id === id)?.usuario === 'bryan') {
-    return res.status(400).json({ error: 'No puedes eliminar el usuario principal' });
-  }
-  db.users = db.users.filter(u => u.id !== id);
-  saveDB(db);
-  res.json({ ok: true });
+app.delete('/api/users/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const user = await database.collection('users').findOne({ _id: new ObjectId(req.params.id) });
+    if (user?.usuario === 'bryan') return res.status(400).json({ error: 'No puedes eliminar el usuario principal' });
+    await database.collection('users').deleteOne({ _id: new ObjectId(req.params.id) });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // ====== PRODUCTOS ======
-app.get('/api/products', auth, (req, res) => {
-  const db = loadDB();
-  res.json(db.products);
+app.get('/api/products', auth, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const products = await database.collection('products').find({}).sort({ sku: 1 }).toArray();
+    res.json(products.map(p => ({ ...p, id: p._id.toString(), _id: undefined })));
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post('/api/products', auth, adminOnly, (req, res) => {
-  const { sku, nombre, categoria, costo, precio, stock, stockMin } = req.body;
-  if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
-  const db = loadDB();
-  if (db.products.some(p => p.sku === sku)) return res.status(400).json({ error: 'SKU ya existe' });
-  const product = {
-    id: db.counters.product++, sku, nombre, categoria,
-    costo: +costo || 0, precio: +precio || 0,
-    stock: +stock || 0, stockMin: +stockMin || 0
-  };
-  db.products.push(product);
-  saveDB(db);
-  res.json(product);
+app.post('/api/products', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { sku, nombre, categoria, costo, precio, stock, stockMin } = req.body;
+    if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
+    const exists = await database.collection('products').findOne({ sku });
+    if (exists) return res.status(400).json({ error: 'SKU ya existe' });
+    const id = await nextId('product');
+    const doc = {
+      id, sku, nombre, categoria,
+      costo: +costo || 0, precio: +precio || 0,
+      stock: +stock || 0, stockMin: +stockMin || 2
+    };
+    const r = await database.collection('products').insertOne(doc);
+    res.json({ ...doc, id: r.insertedId.toString() });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post('/api/products/upsert', auth, adminOnly, (req, res) => {
-  const { sku, nombre, categoria, costo, precio, stock, stockMin } = req.body;
-  if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
-  const db = loadDB();
-  const existing = db.products.find(p => p.sku === sku);
-  if (existing) {
-    existing.stock += (+stock || 0);
-    if (costo !== undefined && +costo > 0) existing.costo = +costo;
-    if (precio !== undefined && +precio > 0) existing.precio = +precio;
-    saveDB(db);
-    return res.json({ merged: true, product: existing });
-  }
-  const product = {
-    id: db.counters.product++, sku, nombre, categoria,
-    costo: +costo || 0, precio: +precio || 0,
-    stock: +stock || 0, stockMin: +stockMin || 2
-  };
-  db.products.push(product);
-  saveDB(db);
-  res.json({ merged: false, product });
-});
-
-// Upsert múltiple: recibe un array de variantes para un mismo modelo
-app.post('/api/products/upsert-batch', auth, adminOnly, (req, res) => {
-  const { items } = req.body;
-  if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Sin items' });
-  const db = loadDB();
-  const results = [];
-  for (const it of items) {
-    const { sku, nombre, categoria, costo, precio, stock, stockMin } = it;
-    if (!sku || !nombre || !categoria) continue;
-    const existing = db.products.find(p => p.sku === sku);
+app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { sku, nombre, categoria, costo, precio, stock, stockMin } = req.body;
+    if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
+    const existing = await database.collection('products').findOne({ sku });
     if (existing) {
-      existing.stock += (+stock || 0);
-      if (costo !== undefined && +costo > 0) existing.costo = +costo;
-      if (precio !== undefined && +precio > 0) existing.precio = +precio;
-      results.push({ merged: true, product: existing });
-    } else {
-      const product = {
-        id: db.counters.product++, sku, nombre, categoria,
-        costo: +costo || 0, precio: +precio || 0,
-        stock: +stock || 0, stockMin: +stockMin || 2
-      };
-      db.products.push(product);
-      results.push({ merged: false, product });
+      await database.collection('products').updateOne(
+        { _id: existing._id },
+        { $inc: { stock: +stock || 0 }, $set: { ...(costo > 0 ? { costo: +costo } : {}), ...(precio > 0 ? { precio: +precio } : {}) } }
+      );
+      const updated = await database.collection('products').findOne({ _id: existing._id });
+      return res.json({ merged: true, product: { ...updated, id: updated._id.toString(), _id: undefined } });
     }
-  }
-  saveDB(db);
-  res.json({ ok: true, results });
+    const id = await nextId('product');
+    const doc = { id, sku, nombre, categoria, costo: +costo || 0, precio: +precio || 0, stock: +stock || 0, stockMin: +stockMin || 2 };
+    const r = await database.collection('products').insertOne(doc);
+    res.json({ merged: false, product: { ...doc, id: r.insertedId.toString() } });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// Modelos existentes por categoría (para autocompletado)
-app.get('/api/models', auth, (req, res) => {
-  const { categoria } = req.query;
-  const db = loadDB();
-  let list = db.products;
-  if (categoria) list = list.filter(p => p.categoria === categoria);
-  const modelos = [...new Set(list.map(p => p.nombre))].sort();
-  res.json(modelos);
-});
-
-app.put('/api/products/:id', auth, adminOnly, (req, res) => {
-  const db = loadDB();
-  const p = db.products.find(x => x.id === +req.params.id);
-  if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
-  Object.assign(p, {
-    sku: req.body.sku ?? p.sku,
-    nombre: req.body.nombre ?? p.nombre,
-    categoria: req.body.categoria ?? p.categoria,
-    costo: req.body.costo !== undefined ? +req.body.costo : p.costo,
-    precio: req.body.precio !== undefined ? +req.body.precio : p.precio,
-    stock: req.body.stock !== undefined ? +req.body.stock : p.stock,
-    stockMin: req.body.stockMin !== undefined ? +req.body.stockMin : p.stockMin
-  });
-  saveDB(db);
-  res.json(p);
-});
-
-app.delete('/api/products/:id', auth, adminOnly, (req, res) => {
-  const db = loadDB();
-  db.products = db.products.filter(p => p.id !== +req.params.id);
-  saveDB(db);
-  res.json({ ok: true });
-});
-
-app.post('/api/products/clear', auth, adminOnly, (req, res) => {
-  const db = loadDB();
-  db.products = [];
-  db.counters.product = 1;
-  saveDB(db);
-  res.json({ ok: true });
-});
-
-app.post('/api/products/import', auth, adminOnly, (req, res) => {
-  const { items, mode } = req.body;
-  if (!Array.isArray(items)) return res.status(400).json({ error: 'Formato inválido' });
-  const db = loadDB();
-  const validCats = ['Cover', 'Pantallas', 'Micas', 'Accesorios'];
-  let added = 0, updated = 0;
-
-  if (mode === 'replace') {
-    db.products = [];
-    db.counters.product = 1;
-  }
-
-  for (const it of items) {
-    const cat = validCats.find(c => c.toLowerCase() === String(it.categoria || '').toLowerCase()) || 'Accesorios';
-    const sku = String(it.sku || '').trim();
-    if (!sku || !it.nombre) continue;
-    const existing = db.products.find(p => p.sku === sku);
-    if (existing) {
-      existing.nombre = it.nombre || existing.nombre;
-      existing.categoria = cat;
-      existing.costo = +it.costo || existing.costo;
-      existing.precio = +it.precio || existing.precio;
-      existing.stock = (+it.stock || 0) + (mode === 'merge' ? existing.stock : 0);
-      existing.stockMin = +it.stockMin || existing.stockMin;
-      updated++;
-    } else {
-      db.products.push({
-        id: db.counters.product++,
-        sku, nombre: it.nombre, categoria: cat,
-        costo: +it.costo || 0, precio: +it.precio || 0,
-        stock: +it.stock || 0, stockMin: +it.stockMin || 0
-      });
-      added++;
+app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { items } = req.body;
+    if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Sin items' });
+    const results = [];
+    for (const it of items) {
+      const { sku, nombre, categoria, costo, precio, stock, stockMin } = it;
+      if (!sku || !nombre || !categoria) continue;
+      const existing = await database.collection('products').findOne({ sku });
+      if (existing) {
+        await database.collection('products').updateOne(
+          { _id: existing._id },
+          { $inc: { stock: +stock || 0 }, $set: { ...(costo > 0 ? { costo: +costo } : {}), ...(precio > 0 ? { precio: +precio } : {}) } }
+        );
+        const updated = await database.collection('products').findOne({ _id: existing._id });
+        results.push({ merged: true, product: { ...updated, id: updated._id.toString(), _id: undefined } });
+      } else {
+        const id = await nextId('product');
+        const doc = { id, sku, nombre, categoria, costo: +costo || 0, precio: +precio || 0, stock: +stock || 0, stockMin: +stockMin || 2 };
+        const r = await database.collection('products').insertOne(doc);
+        results.push({ merged: false, product: { ...doc, id: r.insertedId.toString() } });
+      }
     }
-  }
-  saveDB(db);
-  res.json({ ok: true, added, updated });
+    res.json({ ok: true, results });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.put('/api/products/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { id } = req.params;
+    const update = {};
+    ['sku','nombre','categoria','costo','precio','stock','stockMin'].forEach(k => {
+      if (req.body[k] !== undefined) update[k] = isNaN(+req.body[k]) ? req.body[k] : +req.body[k];
+    });
+    await database.collection('products').updateOne({ id: +id }, { $set: update });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.delete('/api/products/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    await database.collection('products').deleteOne({ id: +req.params.id });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/products/clear', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    await database.collection('products').deleteMany({});
+    await database.collection('counters').updateOne({ _id: 'main' }, { $set: { product: 1 } });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/products/import', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { items, mode } = req.body;
+    if (!Array.isArray(items)) return res.status(400).json({ error: 'Formato inválido' });
+    const validCats = ['Cover', 'Pantallas', 'Micas', 'Accesorios'];
+    let added = 0, updated = 0;
+    if (mode === 'replace') {
+      await database.collection('products').deleteMany({});
+      await database.collection('counters').updateOne({ _id: 'main' }, { $set: { product: 1 } });
+    }
+    for (const it of items) {
+      const cat = validCats.find(c => c.toLowerCase() === String(it.categoria || '').toLowerCase()) || 'Accesorios';
+      const sku = String(it.sku || '').trim();
+      if (!sku || !it.nombre) continue;
+      const existing = await database.collection('products').findOne({ sku });
+      if (existing) {
+        await database.collection('products').updateOne(
+          { _id: existing._id },
+          { $set: {
+              nombre: it.nombre || existing.nombre,
+              categoria: cat,
+              costo: +it.costo || existing.costo,
+              precio: +it.precio || existing.precio,
+              stock: mode === 'merge' ? existing.stock + (+it.stock || 0) : (+it.stock || 0),
+              stockMin: +it.stockMin || existing.stockMin
+          } }
+        );
+        updated++;
+      } else {
+        const id = await nextId('product');
+        await database.collection('products').insertOne({
+          id, sku, nombre: it.nombre, categoria: cat,
+          costo: +it.costo || 0, precio: +it.precio || 0,
+          stock: +it.stock || 0, stockMin: +it.stockMin || 0
+        });
+        added++;
+      }
+    }
+    res.json({ ok: true, added, updated });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // ====== VENTAS ======
-app.get('/api/sales', auth, (req, res) => {
-  const db = loadDB();
-  res.json(db.sales);
+app.get('/api/sales', auth, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const sales = await database.collection('sales').find({}).sort({ id: -1 }).toArray();
+    res.json(sales.map(s => ({ ...s, _id: undefined })));
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post('/api/sales', auth, (req, res) => {
-  const { items } = req.body;
-  if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Carrito vacío' });
-  const db = loadDB();
-  const saleItems = [];
-  let total = 0, costoTotal = 0;
+app.post('/api/sales', auth, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { items } = req.body;
+    if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Carrito vacío' });
+    const saleItems = [];
+    let total = 0, costoTotal = 0;
 
-  for (const it of items) {
-    const p = db.products.find(x => x.id === it.productId);
-    if (!p) return res.status(400).json({ error: 'Producto no encontrado' });
-    if (p.stock < it.qty) return res.status(400).json({ error: `Stock insuficiente para ${p.nombre}` });
-    p.stock -= it.qty;
-    const subtotal = p.precio * it.qty;
-    const costo = p.costo * it.qty;
-    total += subtotal;
-    costoTotal += costo;
-    saleItems.push({
-      productId: p.id, sku: p.sku, nombre: p.nombre, categoria: p.categoria,
-      precio: p.precio, costo: p.costo, qty: it.qty, subtotal, ganancia: subtotal - costo
-    });
-  }
-
-  const sale = {
-    id: db.counters.sale++,
-    fecha: new Date().toISOString(),
-    vendedor: req.user.nombre,
-    vendedorId: req.user.id,
-    items: saleItems,
-    total,
-    costoTotal,
-    ganancia: total - costoTotal
-  };
-  db.sales.push(sale);
-  saveDB(db);
-  res.json(sale);
-});
-
-app.post('/api/sales/clear', auth, adminOnly, (req, res) => {
-  const db = loadDB();
-  db.sales = [];
-  db.counters.sale = 1;
-  saveDB(db);
-  res.json({ ok: true });
-});
-
-app.delete('/api/sales/:id', auth, adminOnly, (req, res) => {
-  const { restore } = req.query;
-  const db = loadDB();
-  const sale = db.sales.find(s => s.id === +req.params.id);
-  if (!sale) return res.status(404).json({ error: 'Venta no encontrada' });
-  if (restore === 'true') {
-    for (const it of sale.items) {
-      const p = db.products.find(x => x.id === it.productId);
-      if (p) p.stock += it.qty;
+    for (const it of items) {
+      const p = await database.collection('products').findOne({ id: +it.productId });
+      if (!p) return res.status(400).json({ error: 'Producto no encontrado' });
+      if (p.stock < it.qty) return res.status(400).json({ error: `Stock insuficiente para ${p.nombre}` });
+      await database.collection('products').updateOne({ id: +it.productId }, { $inc: { stock: -it.qty } });
+      const subtotal = p.precio * it.qty;
+      const costo = p.costo * it.qty;
+      total += subtotal;
+      costoTotal += costo;
+      saleItems.push({
+        productId: p.id, sku: p.sku, nombre: p.nombre, categoria: p.categoria,
+        precio: p.precio, costo: p.costo, qty: it.qty, subtotal, ganancia: subtotal - costo
+      });
     }
-  }
-  db.sales = db.sales.filter(s => s.id !== sale.id);
-  saveDB(db);
-  res.json({ ok: true });
+
+    const sale = {
+      id: await nextId('sale'),
+      fecha: new Date().toISOString(),
+      vendedor: req.user.nombre,
+      vendedorId: req.user.id,
+      items: saleItems,
+      total,
+      costoTotal,
+      ganancia: total - costoTotal
+    };
+    await database.collection('sales').insertOne(sale);
+    res.json({ ...sale, _id: undefined });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post('/api/reset', auth, adminOnly, (req, res) => {
-  const db = loadDB();
-  const keepUsers = db.users;
-  const newDB = defaultDB();
-  newDB.users = keepUsers;
-  newDB.counters.user = Math.max(...keepUsers.map(u => u.id)) + 1;
-  saveDB(newDB);
-  res.json({ ok: true });
+app.post('/api/sales/clear', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    await database.collection('sales').deleteMany({});
+    await database.collection('counters').updateOne({ _id: 'main' }, { $set: { sale: 1 } });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+app.delete('/api/sales/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { restore } = req.query;
+    const sale = await database.collection('sales').findOne({ id: +req.params.id });
+    if (!sale) return res.status(404).json({ error: 'Venta no encontrada' });
+    if (restore === 'true') {
+      for (const it of sale.items) {
+        await database.collection('products').updateOne({ id: it.productId }, { $inc: { stock: it.qty } });
+      }
+    }
+    await database.collection('sales').deleteOne({ id: +req.params.id });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// ====== RESET TOTAL ======
+app.post('/api/reset', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    await database.collection('products').deleteMany({});
+    await database.collection('sales').deleteMany({});
+    await database.collection('counters').updateOne({ _id: 'main' }, { $set: { product: 1, sale: 1 } });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// ====== INFO DE RED ======
 app.get('/api/network', (req, res) => {
   const nets = os.networkInterfaces();
   const ips = [];
@@ -361,21 +395,26 @@ app.get('/api/network', (req, res) => {
   res.json({ ips, port: PORT });
 });
 
-loadDB();
-app.listen(PORT, '0.0.0.0', () => {
-  const nets = os.networkInterfaces();
-  const ips = [];
-  for (const name of Object.keys(nets)) {
-    for (const net of nets[name]) {
-      if (net.family === 'IPv4' && !net.internal) ips.push(net.address);
+// ====== INICIO ======
+connectDB().then(() => {
+  app.listen(PORT, '0.0.0.0', () => {
+    const nets = os.networkInterfaces();
+    const ips = [];
+    for (const name of Object.keys(nets)) {
+      for (const net of nets[name]) {
+        if (net.family === 'IPv4' && !net.internal) ips.push(net.address);
+      }
     }
-  }
-  console.log('\n==============================================');
-  console.log('  LENTECH - Sistema de Taller');
-  console.log('==============================================');
-  console.log(`  Local:   http://localhost:${PORT}`);
-  ips.forEach(ip => console.log(`  Red:     http://${ip}:${PORT}`));
-  console.log('==============================================');
-  console.log('  Usuario admin: bryan / lentech');
-  console.log('==============================================\n');
+    console.log('\n==============================================');
+    console.log('  LENTECH - Sistema de Taller');
+    console.log('==============================================');
+    console.log(`  Local:   http://localhost:${PORT}`);
+    ips.forEach(ip => console.log(`  Red:     http://${ip}:${PORT}`));
+    console.log('==============================================');
+    console.log('  Usuario admin: bryan / lentech');
+    console.log('==============================================\n');
+  });
+}).catch(err => {
+  console.error('❌ Error conectando a MongoDB:', err);
+  process.exit(1);
 });
