@@ -8,7 +8,7 @@ const { MongoClient, ObjectId } = require('mongodb');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || 'lentech-secret-key-change-me-2024';
+const JWT_SECRET = process.env.JWT_SECRET || 'leotech-secret-key-change-me-2024';
 const MONGODB_URI = process.env.MONGODB_URI;
 
 if (!MONGODB_URI) {
@@ -16,18 +16,17 @@ if (!MONGODB_URI) {
   process.exit(1);
 }
 
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '15mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ====== CONEXIÓN A MONGODB ======
 let db;
 
 async function connectDB() {
   if (db) return db;
   const client = new MongoClient(MONGODB_URI);
   await client.connect();
-  db = client.db('lentech');
-  console.log('✅ Conectado a MongoDB Atlas');
+  db = client.db('leotech');
+  console.log('✅ Conectado a MongoDB Atlas (LeonTech)');
   await seedInitialData();
   return db;
 }
@@ -65,13 +64,32 @@ async function nextId(name) {
   return res.value ? res.value[name] : 1;
 }
 
+// Normaliza un producto para el frontend: usa _id de Mongo como "id" string
+function normalizeProduct(doc) {
+  if (!doc) return doc;
+  return {
+    id: doc._id ? doc._id.toString() : (doc.id || null),
+    _mongoId: doc._id ? doc._id.toString() : null,
+    numericId: doc.id || null,
+    sku: doc.sku,
+    nombre: doc.nombre,
+    categoria: doc.categoria,
+    costo: doc.costo || 0,
+    precio: doc.precio || 0,
+    stock: doc.stock || 0,
+    stockMin: doc.stockMin || 0,
+    caja: doc.caja || '',
+    ubicacion: doc.ubicacion || 'Taller',
+    foto: doc.foto || ''
+  };
+}
+
 function clean(doc) {
   if (!doc) return doc;
   const { _id, ...rest } = doc;
   return rest;
 }
 
-// ====== AUTH MIDDLEWARE ======
 function auth(req, res, next) {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (!token) return res.status(401).json({ error: 'No autorizado' });
@@ -109,6 +127,18 @@ app.post('/api/login', async (req, res) => {
 });
 
 app.get('/api/me', auth, (req, res) => res.json(req.user));
+
+// ====== CATÁLOGO PÚBLICO ======
+app.get('/api/catalog', async (req, res) => {
+  try {
+    const database = await connectDB();
+    const products = await database.collection('products')
+      .find({ stock: { $gt: 0 } }, { projection: { nombre: 1, categoria: 1, precio: 1, sku: 1, stock: 1, caja: 1, foto: 1 } })
+      .sort({ categoria: 1, nombre: 1 })
+      .toArray();
+    res.json(products.map(normalizeProduct));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
 
 // ====== USUARIOS ======
 app.get('/api/users', auth, adminOnly, async (req, res) => {
@@ -158,18 +188,19 @@ app.delete('/api/users/:id', auth, adminOnly, async (req, res) => {
 });
 
 // ====== PRODUCTOS ======
+// Devuelve todos con id = _id string, para que el frontend edite por _id real
 app.get('/api/products', auth, async (req, res) => {
   try {
     const database = await connectDB();
-    const products = await database.collection('products').find({}).sort({ id: 1 }).toArray();
-    res.json(products.map(clean));
+    const products = await database.collection('products').find({}).sort({ categoria: 1, nombre: 1 }).toArray();
+    res.json(products.map(normalizeProduct));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.post('/api/products', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion } = req.body;
+    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion, foto } = req.body;
     if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
     const exists = await database.collection('products').findOne({ sku });
     if (exists) return res.status(400).json({ error: 'SKU ya existe' });
@@ -179,17 +210,18 @@ app.post('/api/products', auth, adminOnly, async (req, res) => {
       costo: +costo || 0, precio: +precio || 0,
       stock: +stock || 0, stockMin: +stockMin || 2,
       caja: caja || '',
-      ubicacion: ubicacion || 'Taller'
+      ubicacion: ubicacion || 'Taller',
+      foto: foto || ''
     };
-    await database.collection('products').insertOne(doc);
-    res.json(doc);
+    const result = await database.collection('products').insertOne(doc);
+    res.json(normalizeProduct({ ...doc, _id: result.insertedId }));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion } = req.body;
+    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion, foto } = req.body;
     if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
     const existing = await database.collection('products').findOne({ sku });
     if (existing) {
@@ -198,12 +230,13 @@ app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
       if (precio > 0) setFields.precio = +precio;
       if (caja !== undefined) setFields.caja = caja;
       if (ubicacion !== undefined) setFields.ubicacion = ubicacion;
+      if (foto !== undefined) setFields.foto = foto;
       await database.collection('products').updateOne(
         { _id: existing._id },
         { $inc: { stock: +stock || 0 }, $set: setFields }
       );
       const updated = await database.collection('products').findOne({ _id: existing._id });
-      return res.json({ merged: true, product: clean(updated) });
+      return res.json({ merged: true, product: normalizeProduct(updated) });
     }
     const id = await nextId('product');
     const doc = {
@@ -211,10 +244,11 @@ app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
       costo: +costo || 0, precio: +precio || 0,
       stock: +stock || 0, stockMin: +stockMin || 2,
       caja: caja || '',
-      ubicacion: ubicacion || 'Taller'
+      ubicacion: ubicacion || 'Taller',
+      foto: foto || ''
     };
-    await database.collection('products').insertOne(doc);
-    res.json({ merged: false, product: doc });
+    const result = await database.collection('products').insertOne(doc);
+    res.json({ merged: false, product: normalizeProduct({ ...doc, _id: result.insertedId }) });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -225,7 +259,7 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
     if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Sin items' });
     const results = [];
     for (const it of items) {
-      const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion } = it;
+      const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion, foto } = it;
       if (!sku || !nombre || !categoria) continue;
       const existing = await database.collection('products').findOne({ sku });
       if (existing) {
@@ -234,12 +268,13 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
         if (precio > 0) setFields.precio = +precio;
         if (caja !== undefined) setFields.caja = caja;
         if (ubicacion !== undefined) setFields.ubicacion = ubicacion;
+        if (foto !== undefined) setFields.foto = foto;
         await database.collection('products').updateOne(
           { _id: existing._id },
           { $inc: { stock: +stock || 0 }, $set: setFields }
         );
         const updated = await database.collection('products').findOne({ _id: existing._id });
-        results.push({ merged: true, product: clean(updated) });
+        results.push({ merged: true, product: normalizeProduct(updated) });
       } else {
         const id = await nextId('product');
         const doc = {
@@ -247,34 +282,53 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
           costo: +costo || 0, precio: +precio || 0,
           stock: +stock || 0, stockMin: +stockMin || 2,
           caja: caja || '',
-          ubicacion: ubicacion || 'Taller'
+          ubicacion: ubicacion || 'Taller',
+          foto: foto || ''
         };
-        await database.collection('products').insertOne(doc);
-        results.push({ merged: false, product: doc });
+        const result = await database.collection('products').insertOne(doc);
+        results.push({ merged: false, product: normalizeProduct({ ...doc, _id: result.insertedId }) });
       }
     }
     res.json({ ok: true, results });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// Acepta _id (string) o id numérico como :id
 app.put('/api/products/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const numericId = +req.params.id;
+    const idParam = req.params.id;
     const update = {};
-    ['sku','nombre','categoria','costo','precio','stock','stockMin','caja','ubicacion'].forEach(k => {
-      if (req.body[k] !== undefined) update[k] = isNaN(+req.body[k]) ? req.body[k] : +req.body[k];
+    ['sku','nombre','categoria','costo','precio','stock','stockMin','caja','ubicacion','foto'].forEach(k => {
+      if (req.body[k] !== undefined) update[k] = (k === 'costo' || k === 'precio' || k === 'stock' || k === 'stockMin')
+        ? (+req.body[k] || 0)
+        : req.body[k];
     });
-    await database.collection('products').updateOne({ id: numericId }, { $set: update });
-    res.json({ ok: true });
+
+    let filter = null;
+    if (/^[0-9a-fA-F]{24}$/.test(idParam)) {
+      filter = { _id: new ObjectId(idParam) };
+    } else if (!isNaN(+idParam)) {
+      filter = { id: +idParam };
+    }
+    if (!filter) return res.status(400).json({ error: 'ID inválido' });
+
+    const result = await database.collection('products').updateOne(filter, { $set: update });
+    if (result.matchedCount === 0) return res.status(404).json({ error: 'Producto no encontrado' });
+    const updated = await database.collection('products').findOne(filter);
+    res.json({ ok: true, product: normalizeProduct(updated) });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.delete('/api/products/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const numericId = +req.params.id;
-    await database.collection('products').deleteOne({ id: numericId });
+    const idParam = req.params.id;
+    let filter = null;
+    if (/^[0-9a-fA-F]{24}$/.test(idParam)) filter = { _id: new ObjectId(idParam) };
+    else if (!isNaN(+idParam)) filter = { id: +idParam };
+    if (!filter) return res.status(400).json({ error: 'ID inválido' });
+    await database.collection('products').deleteOne(filter);
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -315,7 +369,8 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
               stock: mode === 'merge' ? existing.stock + (+it.stock || 0) : (+it.stock || 0),
               stockMin: +it.stockMin || existing.stockMin,
               caja: it.caja !== undefined ? it.caja : existing.caja,
-              ubicacion: it.ubicacion !== undefined ? it.ubicacion : existing.ubicacion
+              ubicacion: it.ubicacion !== undefined ? it.ubicacion : existing.ubicacion,
+              foto: it.foto !== undefined ? it.foto : existing.foto
           } }
         );
         updated++;
@@ -326,7 +381,8 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
           costo: +it.costo || 0, precio: +it.precio || 0,
           stock: +it.stock || 0, stockMin: +it.stockMin || 0,
           caja: it.caja || '',
-          ubicacion: it.ubicacion || 'Taller'
+          ubicacion: it.ubicacion || 'Taller',
+          foto: it.foto || ''
         });
         added++;
       }
@@ -353,16 +409,16 @@ app.post('/api/sales', auth, async (req, res) => {
     let total = 0, costoTotal = 0;
 
     for (const it of items) {
-      const p = await database.collection('products').findOne({ id: +it.productId });
+      const p = await database.collection('products').findOne({ _id: new ObjectId(it.productId) });
       if (!p) return res.status(400).json({ error: 'Producto no encontrado' });
       if (p.stock < it.qty) return res.status(400).json({ error: `Stock insuficiente para ${p.nombre}` });
-      await database.collection('products').updateOne({ id: +it.productId }, { $inc: { stock: -it.qty } });
+      await database.collection('products').updateOne({ _id: p._id }, { $inc: { stock: -it.qty } });
       const subtotal = p.precio * it.qty;
       const costo = p.costo * it.qty;
       total += subtotal;
       costoTotal += costo;
       saleItems.push({
-        productId: p.id, sku: p.sku, nombre: p.nombre, categoria: p.categoria,
+        productId: p._id.toString(), sku: p.sku, nombre: p.nombre, categoria: p.categoria,
         precio: p.precio, costo: p.costo, qty: it.qty, subtotal, ganancia: subtotal - costo
       });
     }
@@ -400,7 +456,9 @@ app.delete('/api/sales/:id', auth, adminOnly, async (req, res) => {
     if (!sale) return res.status(404).json({ error: 'Venta no encontrada' });
     if (restore === 'true') {
       for (const it of sale.items) {
-        await database.collection('products').updateOne({ id: it.productId }, { $inc: { stock: it.qty } });
+        if (it.productId) {
+          await database.collection('products').updateOne({ _id: new ObjectId(it.productId) }, { $inc: { stock: it.qty } });
+        }
       }
     }
     await database.collection('sales').deleteOne({ id: numericId });
@@ -424,9 +482,7 @@ app.post('/api/purchases', auth, adminOnly, async (req, res) => {
     if (!modelo) return res.status(400).json({ error: 'Falta el modelo' });
     const id = await nextId('purchase');
     const doc = {
-      id,
-      modelo,
-      costo: +costo || 0,
+      id, modelo, costo: +costo || 0,
       fechaCompra: fechaCompra || new Date().toISOString().slice(0, 10),
       fechaVenta: fechaVenta || ''
     };
@@ -500,7 +556,7 @@ connectDB().then(() => {
       }
     }
     console.log('\n==============================================');
-    console.log('  LENTECH - Sistema de Taller');
+    console.log('  LEONTECH - Sistema de Taller');
     console.log('==============================================');
     console.log(`  Local:   http://localhost:${PORT}`);
     ips.forEach(ip => console.log(`  Red:     http://${ip}:${PORT}`));

@@ -2,6 +2,7 @@
 const state = {
   token: localStorage.getItem('token') || null,
   user: null,
+  guestName: null,
   products: [],
   sales: [],
   users: [],
@@ -45,22 +46,220 @@ function closeModal() {
   state.editingUser = null;
 }
 
-// ================= LOGIN =================
-$('#loginForm').addEventListener('submit', async (e) => {
+// ================= FOTO GENERADA POR CATEGORÍA =================
+function categoryImage(cat) {
+  const map = {
+    Cover: { bg: '#1b2540', fg: '#337bff', icon: '📱', label: 'Cover' },
+    Pantallas: { bg: '#121a30', fg: '#8ec2ff', icon: '🖥️', label: 'Pantalla' },
+    Micas: { bg: '#1b2540', fg: '#599fff', icon: '🛡️', label: 'Mica' },
+    Accesorios: { bg: '#19368f', fg: '#bcdaff', icon: '🔌', label: 'Accesorio' },
+    Baterias: { bg: '#1447e1', fg: '#eef6ff', icon: '🔋', label: 'Batería' }
+  };
+  const c = map[cat] || { bg: '#1b2540', fg: '#8ec2ff', icon: '📦', label: 'Producto' };
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="${c.bg}"/><stop offset="100%" stop-color="#0a0f1e"/>
+    </linearGradient></defs>
+    <rect width="300" height="200" fill="url(#g)"/>
+    <circle cx="150" cy="90" r="46" fill="${c.fg}" opacity="0.12"/>
+    <text x="150" y="105" font-size="52" text-anchor="middle">${c.icon}</text>
+    <text x="150" y="165" font-size="16" fill="${c.fg}" text-anchor="middle" font-family="Inter,sans-serif" font-weight="600">${c.label}</text>
+  </svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+
+function productImage(p) {
+  return (p && p.foto) ? p.foto : categoryImage(p ? p.categoria : '');
+}
+
+// ================= COMPRESIÓN DE FOTO =================
+function compressImage(file, maxWidth = 800, quality = 0.7) {
+  return new Promise((resolve, reject) => {
+    if (!file) return resolve('');
+    if (!file.type.startsWith('image/')) return reject(new Error('El archivo no es una imagen'));
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        resolve(dataUrl);
+      };
+      img.onerror = () => reject(new Error('No se pudo leer la imagen'));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error('Error al leer el archivo'));
+    reader.readAsDataURL(file);
+  });
+}
+
+// ================= NAVEGACIÓN ENTRE VISTAS =================
+function showLanding() {
+  $('#landingView').classList.remove('hidden');
+  $('#userPortalView').classList.add('hidden');
+  $('#appView').classList.add('hidden');
+  loadFeatured();
+}
+function showUserPortal() {
+  $('#landingView').classList.add('hidden');
+  $('#userPortalView').classList.remove('hidden');
+  $('#appView').classList.add('hidden');
+  $('#portalName').textContent = state.guestName || 'Cliente';
+  renderUserCatalog();
+}
+function showApp() {
+  $('#landingView').classList.add('hidden');
+  $('#userPortalView').classList.add('hidden');
+  $('#appView').classList.remove('hidden');
+  $('#userName').textContent = state.user.nombre;
+  $('#userRole').textContent = state.user.rol;
+  $('#userInitial').textContent = state.user.nombre[0].toUpperCase();
+  $$('.admin-only').forEach(el => el.classList.toggle('hidden', state.user.rol !== 'Administrador'));
+}
+
+// ================= LANDING: CATÁLOGO DESTACADO =================
+async function loadFeatured() {
+  try {
+    const res = await fetch('/api/catalog');
+    const products = res.ok ? await res.json() : [];
+    const featured = products.slice(0, 6);
+    $('#featuredGrid').innerHTML = featured.length === 0
+      ? '<p class="text-slate-500 text-sm col-span-full">Aún no hay productos disponibles.</p>'
+      : featured.map(p => `
+        <div class="card !p-2 hover:border-brand-500/30 transition">
+          <img src="${productImage(p)}" alt="${p.nombre}" class="w-full h-24 object-cover rounded-lg mb-2">
+          <div class="text-xs font-semibold truncate">${p.nombre}</div>
+          <div class="text-sm font-bold text-brand-300">${fmt(p.precio)}</div>
+        </div>`).join('');
+  } catch {
+    $('#featuredGrid').innerHTML = '';
+  }
+}
+
+// ================= ENTRAR AL PORTAL =================
+$('#enterPortalForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  $('#loginError').classList.add('hidden');
+  const name = $('#guestNameInput').value.trim();
+  if (!name) return;
+  state.guestName = name;
+  try {
+    const res = await fetch('/api/catalog');
+    state.products = res.ok ? await res.json() : [];
+  } catch { state.products = []; }
+  showUserPortal();
+});
+
+$('#viewAllBtn').addEventListener('click', () => {
+  $('#guestNameInput').focus();
+  $('#guestNameInput').scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+$('#exitPortalBtn').addEventListener('click', () => {
+  state.guestName = null;
+  state.products = [];
+  showLanding();
+});
+
+// ================= PORTAL DE USUARIO =================
+function renderUserCatalog() {
+  const q = ($('#portalSearch').value || '').toLowerCase().trim();
+  const cat = $('#portalCat').value;
+
+  const filtered = state.products.filter(p =>
+    (!q || p.nombre.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)) &&
+    (!cat || p.categoria === cat)
+  );
+
+  const groups = {};
+  filtered.forEach(p => {
+    if (!groups[p.categoria]) groups[p.categoria] = [];
+    groups[p.categoria].push(p);
+  });
+
+  const order = ['Cover', 'Pantallas', 'Micas', 'Accesorios', 'Baterias'];
+  const sortedCats = Object.keys(groups).sort((a, b) => {
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+
+  if (sortedCats.length === 0) {
+    $('#portalContent').innerHTML = '<div class="card text-center text-slate-400 py-12">No encontramos productos con ese filtro. Prueba con otra búsqueda.</div>';
+    return;
+  }
+
+  $('#portalContent').innerHTML = sortedCats.map(catName => {
+    const items = groups[catName].sort((a, b) => a.nombre.localeCompare(b.nombre));
+    return `
+      <div>
+        <div class="flex items-center gap-2 mb-3">
+          <h2 class="text-xl font-bold">${catName}</h2>
+          <span class="text-xs px-2 py-0.5 rounded-full bg-brand-500/20 text-brand-300">${items.length} productos</span>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+          ${items.map(p => `
+            <div class="card !p-2 hover:border-brand-500/30 transition group">
+              <div class="relative overflow-hidden rounded-lg mb-2">
+                <img src="${productImage(p)}" alt="${p.nombre}" class="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-300">
+                ${p.stock > 0
+                  ? `<span class="absolute top-1.5 right-1.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/80 text-white font-medium">${p.stock} u.</span>`
+                  : `<span class="absolute top-1.5 right-1.5 text-[10px] px-1.5 py-0.5 rounded bg-red-500/80 text-white font-medium">Agotado</span>`}
+              </div>
+              <div class="font-semibold text-xs leading-tight truncate" title="${p.nombre}">${p.nombre}</div>
+              <div class="text-[10px] text-slate-400">${p.sku}${p.caja ? ' · Caja ' + p.caja : ''}</div>
+              <div class="flex items-end justify-between mt-1.5">
+                <div class="text-base font-bold text-brand-300">${fmt(p.precio)}</div>
+                <div class="text-[10px] text-slate-500">Precio</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  if (!filtered.some(p => p.stock > 0)) {
+    $('#portalContent').innerHTML = '<div class="card text-center text-slate-400 py-12">Por ahora no hay productos disponibles. Vuelve pronto.</div>';
+  }
+}
+
+$('#portalSearch').addEventListener('input', renderUserCatalog);
+$('#portalCat').addEventListener('change', renderUserCatalog);
+
+// ================= MODAL ADMIN =================
+$('#openAdminModalBtn').addEventListener('click', () => {
+  $('#adminModal').classList.remove('hidden');
+  $('#adminError').classList.add('hidden');
+  $('#adminUser').value = '';
+  $('#adminPass').value = '';
+  setTimeout(() => $('#adminUser').focus(), 50);
+});
+$('#closeAdminModalBtn').addEventListener('click', () => $('#adminModal').classList.add('hidden'));
+$('#adminModal').addEventListener('click', (e) => { if (e.target.id === 'adminModal') $('#adminModal').classList.add('hidden'); });
+
+$('#adminLoginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#adminError').classList.add('hidden');
   try {
     const data = await API('/login', {
       method: 'POST',
-      body: JSON.stringify({ usuario: $('#loginUser').value.trim(), password: $('#loginPass').value })
+      body: JSON.stringify({ usuario: $('#adminUser').value.trim(), password: $('#adminPass').value })
     });
     state.token = data.token;
     state.user = data.user;
     localStorage.setItem('token', data.token);
+    $('#adminModal').classList.add('hidden');
     await initApp();
   } catch (err) {
-    $('#loginError').textContent = err.message;
-    $('#loginError').classList.remove('hidden');
+    $('#adminError').textContent = err.message;
+    $('#adminError').classList.remove('hidden');
   }
 });
 
@@ -68,12 +267,12 @@ $('#logoutBtn').addEventListener('click', () => {
   localStorage.removeItem('token');
   state.token = null;
   state.user = null;
-  location.reload();
+  showLanding();
 });
 
-// ================= INICIO =================
+// ================= INICIO ADMIN =================
 async function initApp() {
-  if (!state.token) return showLogin();
+  if (!state.token) return showLanding();
   try {
     state.user = await API('/me');
     await Promise.all([loadProducts(), loadSales(), loadPurchases()]);
@@ -85,21 +284,8 @@ async function initApp() {
   } catch {
     localStorage.removeItem('token');
     state.token = null;
-    showLogin();
+    showLanding();
   }
-}
-
-function showLogin() {
-  $('#loginView').classList.remove('hidden');
-  $('#appView').classList.add('hidden');
-}
-function showApp() {
-  $('#loginView').classList.add('hidden');
-  $('#appView').classList.remove('hidden');
-  $('#userName').textContent = state.user.nombre;
-  $('#userRole').textContent = state.user.rol;
-  $('#userInitial').textContent = state.user.nombre[0].toUpperCase();
-  $$('.admin-only').forEach(el => el.classList.toggle('hidden', state.user.rol !== 'Administrador'));
 }
 
 async function updateNetworkInfo() {
@@ -109,7 +295,7 @@ async function updateNetworkInfo() {
   } catch {}
 }
 
-// ================= NAVEGACIÓN =================
+// ================= NAVEGACIÓN ADMIN =================
 $$('#navMenu [data-view]').forEach(btn => {
   btn.addEventListener('click', () => navigateTo(btn.dataset.view));
 });
@@ -195,7 +381,7 @@ function renderPosProducts() {
   $('#posProducts').innerHTML = list.length === 0
     ? '<p class="text-slate-400 text-sm p-4">No hay productos que coincidan</p>'
     : list.map(p => `
-      <div class="product-card ${p.stock === 0 ? 'disabled' : ''}" onclick="addToCart(${p.id})">
+      <div class="product-card ${p.stock === 0 ? 'disabled' : ''}" onclick="addToCart('${p.id}')">
         <div class="flex justify-between items-start gap-2">
           <div class="min-w-0">
             <div class="text-sm font-medium truncate">${p.nombre}</div>
@@ -235,10 +421,10 @@ function renderCart() {
           <div class="text-sm font-medium truncate">${p.nombre}</div>
           <div class="text-xs text-slate-400">${fmt(p.precio)} × ${c.qty}</div>
         </div>
-        <button class="w-7 h-7 rounded bg-white/10 hover:bg-white/20 text-sm" onclick="changeQty(${c.productId},-1)">−</button>
+        <button class="w-7 h-7 rounded bg-white/10 hover:bg-white/20 text-sm" onclick="changeQty('${c.productId}',-1)">−</button>
         <span class="text-sm w-6 text-center">${c.qty}</span>
-        <button class="w-7 h-7 rounded bg-white/10 hover:bg-white/20 text-sm" onclick="changeQty(${c.productId},1)">+</button>
-        <button class="w-7 h-7 rounded bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs" onclick="removeFromCart(${c.productId})">✕</button>
+        <button class="w-7 h-7 rounded bg-white/10 hover:bg-white/20 text-sm" onclick="changeQty('${c.productId}',1)">+</button>
+        <button class="w-7 h-7 rounded bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs" onclick="removeFromCart('${c.productId}')">✕</button>
       </div>`;
     }).join('');
   }
@@ -320,9 +506,12 @@ function renderInventory() {
     return true;
   });
   $('#invTable').innerHTML = list.length === 0
-    ? '<tr><td colspan="9" class="text-center text-slate-400 py-6">Sin resultados</td></tr>'
+    ? '<tr><td colspan="10" class="text-center text-slate-400 py-6">Sin resultados</td></tr>'
     : list.map(p => `
       <tr class="border-b border-white/5 hover:bg-white/5">
+        <td class="py-2 px-2">
+          <img src="${productImage(p)}" alt="" class="w-10 h-10 rounded object-cover border border-white/10">
+        </td>
         <td class="py-2 px-2 font-mono text-xs text-slate-400">${p.sku}</td>
         <td class="py-2 px-2">${p.nombre}</td>
         <td class="py-2 px-2"><span class="text-xs px-2 py-0.5 rounded-full bg-brand-500/20 text-brand-300">${p.categoria}</span></td>
@@ -332,8 +521,8 @@ function renderInventory() {
         <td class="py-2 px-2 text-right text-xs">${p.caja || '—'}</td>
         <td class="py-2 px-2 text-xs">${p.ubicacion || 'Taller'}</td>
         <td class="py-2 px-2 text-right admin-only ${state.user.rol !== 'Administrador' ? 'hidden' : ''}">
-          <button class="text-brand-400 hover:text-brand-300 text-xs mr-2" onclick="editProduct(${p.id})">Editar</button>
-          <button class="text-red-400 hover:text-red-300 text-xs" onclick="deleteProduct(${p.id})">Eliminar</button>
+          <button class="text-brand-400 hover:text-brand-300 text-xs mr-2" onclick="editProduct('${p.id}')">Editar</button>
+          <button class="text-red-400 hover:text-red-300 text-xs" onclick="deleteProduct('${p.id}')">Eliminar</button>
         </td>
       </tr>`).join('');
 }
@@ -343,7 +532,9 @@ $('#invStock').addEventListener('change', renderInventory);
 
 $('#addProductBtn').addEventListener('click', () => productModal());
 window.editProduct = (id) => {
-  state.editingProduct = state.products.find(p => p.id === id);
+  const prod = state.products.find(p => p.id === id);
+  if (!prod) return toast('Producto no encontrado', 'error');
+  state.editingProduct = { ...prod };
   productModal(state.editingProduct);
 };
 window.deleteProduct = async (id) => {
@@ -356,9 +547,115 @@ window.deleteProduct = async (id) => {
   } catch (err) { toast(err.message, 'error'); }
 };
 
-// ===== FORMULARIO DE PRODUCTO =====
+// ===== FORMULARIO DE PRODUCTO (alta y edición) =====
 function productModal(p = null) {
   const isEdit = !!p;
+
+  // ---- MODO EDICIÓN ----
+  if (isEdit) {
+    const prod = { ...p };
+    showModal(`
+      <h3 class="text-lg font-bold mb-4">Editar producto: ${prod.nombre}</h3>
+      <form id="editProductForm" class="space-y-3">
+        <div class="flex items-center gap-3">
+          <img id="editFotoPreview" src="${productImage(prod)}" alt="" class="w-16 h-16 rounded-lg object-cover border border-white/10">
+          <div class="flex-1">
+            <label class="text-xs text-slate-400 mb-1 block">Foto (opcional, se comprime sola)</label>
+            <input id="editFotoInput" type="file" accept="image/*" class="input text-xs">
+          </div>
+        </div>
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">Categoría</label>
+          <select name="categoria" class="input">
+            ${['Cover','Pantallas','Micas','Accesorios','Baterias'].map(c => `<option ${prod.categoria===c?'selected':''}>${c}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">Nombre / modelo</label>
+          <input name="nombre" value="${prod.nombre}" class="input" required>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">SKU</label>
+            <input name="sku" value="${prod.sku}" class="input" required>
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">Stock</label>
+            <input name="stock" type="number" min="0" step="1" value="${prod.stock}" class="input">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">Precio venta</label>
+            <input name="precio" type="number" min="0" step="0.01" value="${prod.precio}" class="input">
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">Costo</label>
+            <input name="costo" type="number" min="0" step="0.01" value="${prod.costo}" class="input">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">N° de caja</label>
+            <input name="caja" value="${prod.caja || ''}" class="input" placeholder="Ej: C-01">
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1 block">Ubicación</label>
+            <select name="ubicacion" class="input">
+              <option ${prod.ubicacion==='Taller'?'selected':''}>Taller</option>
+              <option ${prod.ubicacion==='Brayan'?'selected':''}>Brayan</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="text-xs text-slate-400 mb-1 block">Stock mínimo</label>
+          <input name="stockMin" type="number" min="0" step="1" value="${prod.stockMin}" class="input">
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="btn-secondary flex-1">Cancelar</button>
+          <button type="submit" class="btn-primary flex-1">Guardar cambios</button>
+        </div>
+      </form>
+    `);
+
+    let nuevaFoto = prod.foto || '';
+    $('#editFotoInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        nuevaFoto = await compressImage(file);
+        $('#editFotoPreview').src = nuevaFoto;
+        toast('Foto comprimida lista para guardar', 'info');
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    $('#editProductForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const data = {
+        categoria: fd.get('categoria'),
+        nombre: fd.get('nombre'),
+        sku: fd.get('sku'),
+        stock: +fd.get('stock') || 0,
+        precio: +fd.get('precio') || 0,
+        costo: +fd.get('costo') || 0,
+        caja: fd.get('caja') || '',
+        ubicacion: fd.get('ubicacion') || 'Taller',
+        stockMin: +fd.get('stockMin') || 0,
+        foto: nuevaFoto
+      };
+      try {
+        await API('/products/' + prod.id, { method: 'PUT', body: JSON.stringify(data) });
+        await loadProducts();
+        renderInventory();
+        closeModal();
+        toast('Producto actualizado correctamente', 'success');
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    return;
+  }
+
+  // ---- MODO ALTA ----
   const CLASIF_COVER = [
     { value: 'Sencillo', label: 'Sencillo' },
     { value: 'Robotico', label: 'Robótico' },
@@ -366,81 +663,17 @@ function productModal(p = null) {
     { value: 'Bryan', label: 'Bryan' }
   ];
 
-  if (isEdit) {
-    p = { ...p };
-    showModal(`
-      <h3 class="text-lg font-bold mb-4">Editar producto</h3>
-      <form id="productForm" class="space-y-3">
-        <div>
-          <label class="text-xs text-slate-400 mb-1 block">Categoría</label>
-          <select name="categoria" id="fCategoria" class="input">
-            ${['Cover','Pantallas','Micas','Accesorios','Baterias'].map(c => `<option ${p.categoria===c?'selected':''}>${c}</option>`).join('')}
-          </select>
-        </div>
-        <div>
-          <label class="text-xs text-slate-400 mb-1 block">Nombre / modelo</label>
-          <input name="nombre" id="fNombre" value="${p.nombre}" class="input" required>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-xs text-slate-400 mb-1 block">SKU</label>
-            <input name="sku" id="fSku" value="${p.sku}" class="input" required>
-          </div>
-          <div>
-            <label class="text-xs text-slate-400 mb-1 block">Stock</label>
-            <input name="stock" type="number" min="0" value="${p.stock}" class="input">
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-xs text-slate-400 mb-1 block">Precio venta</label>
-            <input name="precio" type="number" min="0" value="${p.precio}" class="input">
-          </div>
-          <div>
-            <label class="text-xs text-slate-400 mb-1 block">Costo</label>
-            <input name="costo" type="number" min="0" value="${p.costo}" class="input">
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-xs text-slate-400 mb-1 block">N° de caja</label>
-            <input name="caja" value="${p.caja || ''}" class="input" placeholder="Ej: C-01">
-          </div>
-          <div>
-            <label class="text-xs text-slate-400 mb-1 block">Ubicación</label>
-            <select name="ubicacion" class="input">
-              <option ${p.ubicacion==='Taller'?'selected':''}>Taller</option>
-              <option ${p.ubicacion==='Brayan'?'selected':''}>Brayan</option>
-            </select>
-          </div>
-        </div>
-        <div>
-          <label class="text-xs text-slate-400 mb-1 block">Stock mínimo</label>
-          <input name="stockMin" type="number" min="0" value="${p.stockMin}" class="input">
-        </div>
-        <div class="flex gap-2 pt-2">
-          <button type="button" onclick="closeModal()" class="btn-secondary flex-1">Cancelar</button>
-          <button type="submit" class="btn-primary flex-1">Guardar</button>
-        </div>
-      </form>
-    `);
-    $('#productForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const data = Object.fromEntries(new FormData(e.target));
-      try {
-        await API('/products/' + p.id, { method: 'PUT', body: JSON.stringify(data) });
-        await loadProducts();
-        renderInventory();
-        closeModal();
-        toast('Producto actualizado', 'success');
-      } catch (err) { toast(err.message, 'error'); }
-    });
-    return;
-  }
-
   showModal(`
     <h3 class="text-lg font-bold mb-4">Agregar producto</h3>
     <form id="productForm" class="space-y-3">
+      <div class="flex items-center gap-3">
+        <img id="newFotoPreview" src="${categoryImage('Cover')}" alt="" class="w-16 h-16 rounded-lg object-cover border border-white/10">
+        <div class="flex-1">
+          <label class="text-xs text-slate-400 mb-1 block">Foto (opcional, se comprime sola)</label>
+          <input id="newFotoInput" type="file" accept="image/*" class="input text-xs">
+        </div>
+      </div>
+
       <div>
         <label class="text-xs text-slate-400 mb-1 block">Categoría</label>
         <select name="categoria" id="fCategoria" class="input">
@@ -449,9 +682,13 @@ function productModal(p = null) {
       </div>
 
       <div class="relative">
-        <label class="text-xs text-slate-400 mb-1 block">Modelo</label>
-        <input id="fModelo" type="text" placeholder="Escribe para buscar o crear nuevo..." class="input" autocomplete="off">
-        <div id="modelSuggest" class="hidden absolute z-10 left-0 right-0 mt-1 bg-ink-700 border border-white/10 rounded-lg max-h-40 overflow-y-auto"></div>
+        <label class="text-xs text-slate-400 mb-1 block">Modelo (escribe o elige uno existente)</label>
+        <div class="flex gap-2">
+          <input id="fModelo" type="text" placeholder="Ej: iPhone 14, A53..." class="input flex-1" autocomplete="off" list="modelList">
+          <button type="button" id="clearModelBtn" class="btn-secondary px-3" title="Limpiar modelo">✕</button>
+        </div>
+        <datalist id="modelList"></datalist>
+        <p class="text-[10px] text-slate-500 mt-1">Puedes escribir un modelo nuevo o seleccionar uno de la lista. No queda fijo.</p>
       </div>
 
       <div id="coverWrap">
@@ -464,11 +701,11 @@ function productModal(p = null) {
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="text-xs text-slate-400 mb-1 block">Precio de compra</label>
-            <input id="fCosto" type="number" min="0" value="0" class="input">
+            <input id="fCosto" type="number" min="0" step="0.01" value="0" class="input">
           </div>
           <div>
             <label class="text-xs text-slate-400 mb-1 block">Precio de venta</label>
-            <input id="fPrecio" type="number" min="0" value="0" class="input">
+            <input id="fPrecio" type="number" min="0" step="0.01" value="0" class="input">
           </div>
         </div>
         <div class="grid grid-cols-2 gap-2">
@@ -487,11 +724,11 @@ function productModal(p = null) {
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="text-xs text-slate-400 mb-1 block">Cantidad</label>
-            <input id="fQty" type="number" min="0" value="1" class="input">
+            <input id="fQty" type="number" min="0" step="1" value="1" class="input">
           </div>
           <div>
             <label class="text-xs text-slate-400 mb-1 block">Stock mínimo</label>
-            <input id="fStockMin" type="number" min="0" value="2" class="input">
+            <input id="fStockMin" type="number" min="0" step="1" value="2" class="input">
           </div>
         </div>
         <div>
@@ -511,26 +748,47 @@ function productModal(p = null) {
 
   const catSel = $('#fCategoria');
   const modeloInput = $('#fModelo');
-  const suggestBox = $('#modelSuggest');
+  const modelList = $('#modelList');
   const rowsWrap = $('#rowsWrap');
   const coverWrap = $('#coverWrap');
   const nonCoverWrap = $('#nonCoverWrap');
   const dupWarn = $('#dupWarning');
+  const fotoInput = $('#newFotoInput');
+  const fotoPreview = $('#newFotoPreview');
+  let nuevaFoto = '';
+
+  fotoInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      nuevaFoto = await compressImage(file);
+      fotoPreview.src = nuevaFoto;
+      toast('Foto comprimida lista para guardar', 'info');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  function updatePreview() {
+    if (!nuevaFoto) fotoPreview.src = categoryImage(catSel.value);
+  }
+  updatePreview();
+
+  $('#clearModelBtn').addEventListener('click', () => {
+    modeloInput.value = '';
+    modeloInput.focus();
+    checkDup();
+  });
 
   function normalize(s) {
     return (s || '').toString().toLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/\s+/g, ' ').trim();
   }
-
   function cleanModelo(s) {
     return (s || '').toString().trim().replace(/\s+/g, ' ');
   }
-
   function baseModelName(modelo) {
     return modelo.replace(/\s+(Sencillo|Transparente|Rob[oó]tico|Bryan)$/i, '').trim();
   }
-
   function buildSku(cat, modelo, clasif) {
     const clean = normalize(modelo).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     if (cat === 'Cover') {
@@ -540,67 +798,41 @@ function productModal(p = null) {
     const prefix = { Pantallas: 'PAN', Micas: 'MIC', Accesorios: 'ACC', Baterias: 'BAT' }[cat] || 'GEN';
     return `${prefix}-${clean.toUpperCase()}`;
   }
-
   function modelName(cat, modelo, clasif) {
-    if (cat === 'Cover') {
-      return clasif ? `Cover ${modelo} ${clasif}` : `Cover ${modelo}`;
-    }
-    if (cat === 'Pantallas') {
-      return `Pantalla - ${modelo}`;
-    }
+    if (cat === 'Cover') return clasif ? `Cover ${modelo} ${clasif}` : `Cover ${modelo}`;
+    if (cat === 'Pantallas') return `Pantalla - ${modelo}`;
     return modelo;
   }
 
-  let allModelNames = [];
   function refreshSuggestions() {
     const cat = catSel.value;
+    let names = [];
     if (cat === 'Cover') {
       const covers = state.products.filter(p => p.categoria === 'Cover');
-      const bases = covers.map(p => baseModelName(p.nombre.replace(/^Cover\s+/i, '')));
-      allModelNames = [...new Set(bases)].sort();
+      names = covers.map(p => baseModelName(p.nombre.replace(/^Cover\s+/i, '')));
     } else if (cat === 'Pantallas') {
       const covers = state.products.filter(p => p.categoria === 'Cover');
       const bases = covers.map(p => baseModelName(p.nombre.replace(/^Cover\s+/i, '')));
       const pantallas = state.products.filter(p => p.categoria === 'Pantallas');
       const pantBases = pantallas.map(p => p.nombre.replace(/^Pantalla\s*-\s*/i, '').trim());
-      allModelNames = [...new Set([...bases, ...pantBases])].sort();
+      names = [...bases, ...pantBases];
     } else {
       const list = state.products.filter(p => p.categoria === cat);
-      allModelNames = [...new Set(list.map(p => p.nombre))].sort();
+      names = list.map(p => p.nombre);
     }
+    modelList.innerHTML = [...new Set(names)].sort().map(n => `<option value="${n.replace(/"/g, '&quot;')}">`).join('');
   }
   refreshSuggestions();
-
-  function showSuggestions(q) {
-    const term = normalize(q);
-    if (!term) { suggestBox.classList.add('hidden'); return; }
-    const matches = allModelNames.filter(m => normalize(m).includes(term)).slice(0, 8);
-    if (!matches.length) { suggestBox.classList.add('hidden'); return; }
-    suggestBox.innerHTML = matches.map(m => `
-      <div class="px-3 py-2 text-sm cursor-pointer hover:bg-white/10" data-model="${m.replace(/"/g, '&quot;')}">${m}</div>
-    `).join('');
-    suggestBox.classList.remove('hidden');
-    $$('#modelSuggest > div').forEach(el => {
-      el.addEventListener('click', () => {
-        modeloInput.value = el.dataset.model;
-        suggestBox.classList.add('hidden');
-      });
-    });
-  }
-
-  modeloInput.addEventListener('input', () => showSuggestions(modeloInput.value));
-  modeloInput.addEventListener('focus', () => { if (modeloInput.value) showSuggestions(modeloInput.value); });
-  document.addEventListener('click', (e) => {
-    if (!suggestBox.contains(e.target) && e.target !== modeloInput) suggestBox.classList.add('hidden');
-  });
 
   catSel.addEventListener('change', () => {
     const isCover = catSel.value === 'Cover';
     coverWrap.classList.toggle('hidden', !isCover);
     nonCoverWrap.classList.toggle('hidden', isCover);
     refreshSuggestions();
+    updatePreview();
     rowsWrap.innerHTML = '';
     if (isCover) addRow();
+    checkDup();
   });
 
   function addRow() {
@@ -615,11 +847,11 @@ function productModal(p = null) {
       </div>
       <div class="col-span-3">
         <label class="text-xs text-slate-400 mb-1 block">Cantidad</label>
-        <input type="number" min="0" value="1" class="input clasif-qty">
+        <input type="number" min="0" step="1" value="1" class="input clasif-qty">
       </div>
       <div class="col-span-3">
         <label class="text-xs text-slate-400 mb-1 block">Precio venta</label>
-        <input type="number" min="0" value="4000" class="input clasif-precio">
+        <input type="number" min="0" step="0.01" value="4000" class="input clasif-precio">
       </div>
       <div class="col-span-1">
         <button type="button" class="w-full h-[38px] rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 text-sm remove-row">✕</button>
@@ -680,7 +912,8 @@ function productModal(p = null) {
           precio: precio || 4000,
           stock: qty,
           stockMin: 2,
-          ubicacion: 'Taller'
+          ubicacion: 'Taller',
+          foto: nuevaFoto
         });
       }
       if (!items.length) return toast('Agrega al menos una clasificación con cantidad', 'error');
@@ -706,7 +939,7 @@ function productModal(p = null) {
       const payload = {
         sku, nombre, categoria: cat,
         costo, precio, stock: qty, stockMin,
-        caja, ubicacion
+        caja, ubicacion, foto: nuevaFoto
       };
       try {
         const res = await API('/products/upsert', { method: 'POST', body: JSON.stringify(payload) });
@@ -745,7 +978,7 @@ $('#importBtn').addEventListener('click', async () => {
             sku: obj.sku, nombre: obj.nombre, categoria: obj.categoria || obj.category || 'Accesorios',
             costo: +obj.costo || +obj.cost || 0, precio: +obj.precio || +obj.price || 0,
             stock: +obj.stock || +obj.cantidad || 0, stockMin: +obj.stockmin || +obj.stock_min || 0,
-            caja: obj.caja || '', ubicacion: obj.ubicacion || 'Taller'
+            caja: obj.caja || '', ubicacion: obj.ubicacion || 'Taller', foto: obj.foto || ''
           });
         }
       }
@@ -772,12 +1005,12 @@ $('#exportJson').addEventListener('click', () => {
   downloadFile(JSON.stringify({ products: state.products }, null, 2), 'inventario.json', 'application/json');
 });
 $('#exportCsv').addEventListener('click', () => {
-  const headers = ['sku','nombre','categoria','costo','precio','stock','stockMin','caja','ubicacion'];
+  const headers = ['sku','nombre','categoria','costo','precio','stock','stockMin','caja','ubicacion','foto'];
   const rows = state.products.map(p => headers.map(h => `"${p[h] ?? ''}"`).join(','));
   downloadFile([headers.join(','), ...rows].join('\n'), 'inventario.csv', 'text/csv');
 });
 $('#downloadTemplate').addEventListener('click', () => {
-  const csv = 'sku,nombre,categoria,costo,precio,stock,stockMin,caja,ubicacion\nCOV-100,Cover iPhone 14 Silicona,Cover,2.5,8,20,5,C-01,Taller\nPAN-100,Pantalla Samsung A53,Pantallas,30,65,5,2,C-02,Brayan';
+  const csv = 'sku,nombre,categoria,costo,precio,stock,stockMin,caja,ubicacion,foto\nCOV-100,Cover iPhone 14 Silicona,Cover,2.5,8,20,5,C-01,Taller,\nPAN-100,Pantalla Samsung A53,Pantallas,30,65,5,2,C-02,Brayan,';
   downloadFile(csv, 'plantilla_productos.csv', 'text/csv');
 });
 
@@ -876,7 +1109,7 @@ function purchaseModal(p = null) {
       <div class="grid grid-cols-2 gap-2">
         <div>
           <label class="text-xs text-slate-400 mb-1 block">Costo</label>
-          <input name="costo" type="number" min="0" value="${p.costo}" class="input">
+          <input name="costo" type="number" min="0" step="0.01" value="${p.costo}" class="input">
         </div>
         <div>
           <label class="text-xs text-slate-400 mb-1 block">Fecha compra</label>
@@ -1014,4 +1247,21 @@ window.closeModal = closeModal;
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
 
 // ================= ARRANQUE =================
-initApp();
+(async function boot() {
+  if (state.token) {
+    try {
+      state.user = await API('/me');
+      await Promise.all([loadProducts(), loadSales(), loadPurchases()]);
+      if (state.user.rol === 'Administrador') await loadUsers();
+      showApp();
+      renderAll();
+      updateNetworkInfo();
+      navigateTo('dashboard');
+      return;
+    } catch {
+      localStorage.removeItem('token');
+      state.token = null;
+    }
+  }
+  showLanding();
+})();

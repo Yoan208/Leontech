@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LenTech · Taller de Reparaciones</title>
+  <title>LeonTech · Taller de Reparaciones Sofisticadas</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="icon" href="/img/logo.png" />
   <link rel="stylesheet" href="/css/styles.css" />
@@ -31,39 +31,125 @@
     <div class="absolute top-1/3 left-1/2 w-[400px] h-[400px] rounded-full bg-indigo-500/10 blur-3xl"></div>
   </div>
 
-  <!-- LOGIN -->
-  <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
-    <div class="w-full max-w-md">
-      <div class="text-center mb-8">
-        <div class="inline-flex items-center justify-center w-24 h-24 rounded-2xl bg-white/5 backdrop-blur border border-white/10 mb-4 overflow-hidden">
-          <img src="/img/logo.png" alt="LenTech" class="w-full h-full object-contain p-2" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
-          <span style="display:none" class="text-4xl">📱</span>
-        </div>
-        <h1 class="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-white to-brand-300 bg-clip-text text-transparent">LenTech</h1>
-        <p class="text-slate-400 text-sm mt-1">Sistema de Gestión para Taller</p>
+  <!-- ================= LANDING ================= -->
+  <div id="landingView" class="min-h-screen">
+    <nav class="sticky top-0 z-30 bg-ink-900/80 backdrop-blur-xl border-b border-white/5 px-4 md:px-8 py-3 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center">
+        <img src="/img/logo.png" alt="logo" class="w-full h-full object-contain p-1" onerror="this.style.display='none'">
       </div>
+      <div class="font-bold text-lg">LeonTech</div>
+      <div class="flex-1"></div>
+      <button id="openAdminModalBtn" class="text-xs text-slate-400 hover:text-brand-300 transition">Acceso administrador</button>
+    </nav>
 
-      <div class="bg-ink-800/70 backdrop-blur-xl rounded-2xl border border-white/10 p-6 shadow-2xl">
-        <h2 class="text-xl font-semibold mb-1">Iniciar sesión</h2>
-        <p class="text-slate-400 text-sm mb-5">Ingresa tus credenciales para continuar</p>
-        <form id="loginForm" class="space-y-4">
-          <div>
-            <label class="block text-sm font-medium mb-1.5 text-slate-300">Usuario</label>
-            <input id="loginUser" type="text" required class="input" placeholder="bryan" autocomplete="username">
-          </div>
-          <div>
-            <label class="block text-sm font-medium mb-1.5 text-slate-300">Contraseña</label>
-            <input id="loginPass" type="password" required class="input" placeholder="••••••••" autocomplete="current-password">
-          </div>
-          <button type="submit" class="btn-primary w-full">Entrar</button>
-          <p id="loginError" class="text-red-400 text-sm text-center hidden"></p>
-        </form>
+    <section class="max-w-6xl mx-auto px-4 md:px-8 pt-16 pb-12 text-center">
+      <span class="inline-block text-xs font-semibold px-3 py-1 rounded-full bg-brand-500/20 text-brand-300 mb-4">Taller de Reparaciones Sofisticadas</span>
+      <h1 class="text-4xl md:text-6xl font-extrabold tracking-tight bg-gradient-to-r from-white via-brand-200 to-brand-400 bg-clip-text text-transparent leading-tight">
+        Reparaciones de precisión,<br class="hidden md:block"> tecnología de confianza.
+      </h1>
+      <p class="text-slate-400 max-w-2xl mx-auto mt-5 text-base md:text-lg">
+        Cubrimos, pantallas, micas, accesorios y baterías para tu dispositivo. Consulta disponibilidad y precios en tiempo real desde nuestro portal.
+      </p>
+
+      <form id="enterPortalForm" class="mt-8 max-w-xl mx-auto flex flex-col sm:flex-row gap-3">
+        <input id="guestNameInput" type="text" required class="input flex-1 text-lg py-3" placeholder="Escribe tu nombre para entrar al portal" autocomplete="off">
+        <button type="submit" class="btn-primary text-lg py-3 px-8">Entrar al Portal</button>
+      </form>
+      <p class="text-xs text-slate-500 mt-3">Solo vista de catálogo. No requiere contraseña.</p>
+    </section>
+
+    <section class="max-w-6xl mx-auto px-4 md:px-8 pb-12">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="card text-center">
+          <div class="text-3xl mb-2">⚡</div>
+          <h3 class="font-semibold mb-1">Reparación express</h3>
+          <p class="text-sm text-slate-400">Diagnóstico y reparación en el menor tiempo posible.</p>
+        </div>
+        <div class="card text-center">
+          <div class="text-3xl mb-2">🛡️</div>
+          <h3 class="font-semibold mb-1">Garantía real</h3>
+          <p class="text-sm text-slate-400">Repuestos de calidad y respaldo en cada trabajo.</p>
+        </div>
+        <div class="card text-center">
+          <div class="text-3xl mb-2">📦</div>
+          <h3 class="font-semibold mb-1">Catálogo en vivo</h3>
+          <p class="text-sm text-slate-400">Precios y stock actualizados al instante.</p>
+        </div>
       </div>
-      <p class="text-center text-xs text-slate-500 mt-6">© 2024 LenTech · Todos los derechos reservados</p>
+    </section>
+
+    <section class="max-w-6xl mx-auto px-4 md:px-8 pb-20">
+      <div class="flex items-end justify-between mb-4">
+        <div>
+          <h2 class="text-2xl font-bold">Catálogo destacado</h2>
+          <p class="text-sm text-slate-400">Una muestra de lo que tenemos disponible.</p>
+        </div>
+        <button id="viewAllBtn" class="btn-secondary text-sm">Ver todo</button>
+      </div>
+      <div id="featuredGrid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"></div>
+    </section>
+
+    <footer class="border-t border-white/5 py-6 text-center text-xs text-slate-500">
+      © 2024 LeonTech · Todos los derechos reservados
+    </footer>
+  </div>
+
+  <!-- ================= PORTAL DE USUARIO ================= -->
+  <div id="userPortalView" class="hidden min-h-screen">
+    <header class="sticky top-0 z-20 bg-ink-900/90 backdrop-blur-xl border-b border-white/5 px-4 md:px-8 py-4 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center">
+        <img src="/img/logo.png" alt="logo" class="w-full h-full object-contain p-1" onerror="this.style.display='none'">
+      </div>
+      <div class="flex-1 min-w-0">
+        <h1 class="text-lg font-bold leading-tight">Panel de Usuario</h1>
+        <p class="text-xs text-slate-400">Bienvenido, <span id="portalName">—</span></p>
+      </div>
+      <button id="exitPortalBtn" class="btn-secondary text-sm">Salir</button>
+    </header>
+
+    <div class="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
+      <div class="card">
+        <div class="flex flex-col md:flex-row gap-3">
+          <input id="portalSearch" class="input flex-1" placeholder="🔍 Buscar producto por nombre o modelo...">
+          <select id="portalCat" class="input md:w-48">
+            <option value="">Todas las categorías</option>
+            <option>Cover</option>
+            <option>Pantallas</option>
+            <option>Micas</option>
+            <option>Accesorios</option>
+            <option>Baterias</option>
+          </select>
+        </div>
+      </div>
+      <div id="portalContent" class="space-y-8"></div>
     </div>
   </div>
 
-  <!-- APP -->
+  <!-- ================= MODAL ADMIN ================= -->
+  <div id="adminModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-ink-800 rounded-2xl border border-white/10 w-full max-w-sm p-6 relative">
+      <button id="closeAdminModalBtn" class="absolute top-3 right-3 text-slate-400 hover:text-white text-xl leading-none">✕</button>
+      <div class="text-center mb-5">
+        <div class="w-14 h-14 mx-auto rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-2xl mb-3">🔐</div>
+        <h3 class="text-lg font-bold">Acceso Administrador</h3>
+        <p class="text-xs text-slate-400">Control total de LeonTech</p>
+      </div>
+      <form id="adminLoginForm" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium mb-1.5 text-slate-300">Usuario</label>
+          <input id="adminUser" type="text" required class="input" placeholder="bryan" autocomplete="username">
+        </div>
+        <div>
+          <label class="block text-xs font-medium mb-1.5 text-slate-300">Contraseña</label>
+          <input id="adminPass" type="password" required class="input" placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn-primary w-full">Iniciar sesión</button>
+        <p id="adminError" class="text-red-400 text-sm text-center hidden"></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= APP (Admin) ================= -->
   <div id="appView" class="hidden min-h-screen flex">
     <aside class="w-64 bg-ink-800/80 backdrop-blur-xl border-r border-white/5 flex flex-col fixed md:sticky top-0 h-screen z-30 -translate-x-full md:translate-x-0 transition-transform" id="sidebar">
       <div class="p-5 border-b border-white/5 flex items-center gap-3">
@@ -71,7 +157,7 @@
           <img src="/img/logo.png" alt="logo" class="w-full h-full object-contain p-1" onerror="this.style.display='none'">
         </div>
         <div>
-          <div class="font-bold text-lg leading-tight">LenTech</div>
+          <div class="font-bold text-lg leading-tight">LeonTech</div>
           <div class="text-xs text-slate-400">Panel de gestión</div>
         </div>
       </div>
@@ -106,7 +192,6 @@
       </header>
 
       <div class="p-4 md:p-8 flex-1">
-        <!-- Dashboard -->
         <section data-section="dashboard" class="view hidden space-y-6">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="statsGrid"></div>
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -121,7 +206,6 @@
           </div>
         </section>
 
-        <!-- POS -->
         <section data-section="pos" class="view hidden">
           <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
             <div class="lg:col-span-3 space-y-4">
@@ -150,7 +234,6 @@
           </div>
         </section>
 
-        <!-- Inventario -->
         <section data-section="inventory" class="view hidden space-y-4">
           <div class="card">
             <div class="flex flex-col md:flex-row gap-3">
@@ -168,6 +251,7 @@
             <table class="w-full text-sm">
               <thead>
                 <tr class="text-left text-slate-400 border-b border-white/10">
+                  <th class="py-2 px-2">Foto</th>
                   <th class="py-2 px-2">SKU</th>
                   <th class="py-2 px-2">Nombre</th>
                   <th class="py-2 px-2">Categoría</th>
@@ -202,7 +286,6 @@
           </div>
         </section>
 
-        <!-- Ventas -->
         <section data-section="sales" class="view hidden space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4" id="salesStats"></div>
           <div class="card overflow-x-auto">
@@ -222,7 +305,6 @@
           </div>
         </section>
 
-        <!-- Compras por pieza -->
         <section data-section="purchases" class="view hidden space-y-4">
           <div class="flex justify-between items-center">
             <h2 class="text-lg font-semibold">Compras por pieza</h2>
@@ -246,7 +328,6 @@
           </div>
         </section>
 
-        <!-- Usuarios -->
         <section data-section="users" class="view hidden space-y-4">
           <div class="flex justify-between items-center">
             <h2 class="text-lg font-semibold">Gestión de usuarios</h2>
@@ -280,7 +361,7 @@
   </div>
 
   <div id="modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-ink-800 rounded-2xl border border-white/10 w-full max-w-lg p-6" id="modalContent"></div>
+    <div class="bg-ink-800 rounded-2xl border border-white/10 w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto" id="modalContent"></div>
   </div>
 
   <div id="toastContainer" class="fixed top-4 right-4 z-[60] space-y-2"></div>
