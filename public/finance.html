@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Finanzas · LeonTech</title>
+  <link rel="stylesheet" href="/css/animations.css">
+  <link rel="stylesheet" href="/css/finance.css">
+</head>
+<body class="fin-body">
+
+  <!-- ===== VISTA AÑOS ===== -->
+  <section id="viewYears" class="fin-view">
+    <h2 class="fin-title">Selecciona un año</h2>
+    <div class="fin-years-2">
+      <button class="fin-year-big" data-year="2026"><span>2026</span></button>
+      <button class="fin-year-big" data-year="2027"><span>2027</span></button>
+    </div>
+  </section>
+
+  <!-- ===== VISTA MESES ===== -->
+  <section id="viewMonths" class="fin-view hidden">
+    <div class="fin-topbar">
+      <button class="fin-back" id="backYears">← Años</button>
+      <h2 class="fin-title" id="monthsYear">2027</h2>
+    </div>
+    <div class="fin-months-2" id="monthsGrid"></div>
+  </section>
+
+  <!-- ===== VISTA DÍAS ===== -->
+  <section id="viewDays" class="fin-view hidden">
+    <div class="fin-topbar">
+      <button class="fin-back" id="backMonths">← Meses</button>
+      <h2 class="fin-title" id="daysTitle">Diciembre 2026</h2>
+    </div>
+    <div class="fin-weekdays">
+      <div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div>
+    </div>
+    <div class="fin-grid" id="daysGrid"></div>
+  </section>
+
+  <!-- ===== VISTA DÍA (TABLA) ===== -->
+  <section id="viewDay" class="fin-view hidden">
+    <div class="fin-topbar">
+      <button class="fin-back" id="backDays">← Días</button>
+      <h2 class="fin-title" id="dayTitle">—</h2>
+      <span id="dayBadge" class="fin-badge"></span>
+    </div>
+
+    <div class="fin-table-wrap">
+      <table class="fin-table">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th class="ta-r">Precio de Compra</th>
+            <th class="ta-r">Precio de Venta</th>
+            <th class="ta-c">Cant.</th>
+            <th class="ta-c">Transferencia</th>
+            <th class="ta-c">Efectivo</th>
+            <th class="ta-r">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="dayRows"></tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4">Totales</td>
+            <td class="ta-c fin-trans" id="totalTrans">$0.00</td>
+            <td class="ta-c fin-cash" id="totalCash">$0.00</td>
+            <td class="ta-r" id="totalAll">$0.00</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <div class="fin-notes">
+      <div>
+        <label>Referencia transferencia</label>
+        <input id="finRef" type="text" class="fin-input">
+      </div>
+      <div>
+        <label>Anotaciones</label>
+        <input id="finNotes" type="text" class="fin-input">
+      </div>
+    </div>
+
+    <div class="fin-actions">
+      <button id="addSale" class="fin-btn fin-btn-secondary">+ Agregar venta</button>
+      <button id="saveDay" class="fin-btn fin-btn-primary">Guardar día</button>
+      <button id="closeDay" class="fin-btn fin-btn-danger">Cerrar caja del día</button>
+    </div>
+  </section>
+
+  <script src="/js/finance.js"></script>
+</body>
+</html>

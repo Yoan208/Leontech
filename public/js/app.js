@@ -305,7 +305,7 @@ function navigateTo(view) {
   state.currentView = view;
   $$('.view').forEach(v => v.classList.toggle('hidden', v.dataset.section !== view));
   $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-  const titles = { dashboard: 'Dashboard', pos: 'Punto de venta', inventory: 'Inventario', sales: 'Historial de ventas', users: 'Usuarios', purchases: 'Compras por pieza' };
+  const titles = { dashboard: 'Dashboard', pos: 'Punto de venta', inventory: 'Inventario', sales: 'Historial de ventas', users: 'Usuarios', purchases: 'Compras por pieza', finance: 'Finanzas', security: 'Seguridad' };
   $('#pageTitle').textContent = titles[view] || 'Panel';
   $('#sidebar').classList.remove('open');
   if (view === 'dashboard') renderDashboard();
@@ -314,6 +314,8 @@ function navigateTo(view) {
   if (view === 'sales') renderSales();
   if (view === 'users') renderUsers();
   if (view === 'purchases') renderPurchases();
+  if (view === 'finance') window.initFinance && window.initFinance();
+  if (view === 'security') window.initSecurity && window.initSecurity();
 }
 
 // ================= DATA =================
@@ -551,7 +553,6 @@ window.deleteProduct = async (id) => {
 function productModal(p = null) {
   const isEdit = !!p;
 
-  // ---- MODO EDICIÓN ----
   if (isEdit) {
     const prod = { ...p };
     showModal(`
@@ -655,7 +656,6 @@ function productModal(p = null) {
     return;
   }
 
-  // ---- MODO ALTA ----
   const CLASIF_COVER = [
     { value: 'Sencillo', label: 'Sencillo' },
     { value: 'Robotico', label: 'Robótico' },

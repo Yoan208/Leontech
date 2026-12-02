@@ -64,7 +64,6 @@ async function nextId(name) {
   return res.value ? res.value[name] : 1;
 }
 
-// Normaliza un producto para el frontend: usa _id de Mongo como "id" string
 function normalizeProduct(doc) {
   if (!doc) return doc;
   return {
@@ -188,7 +187,6 @@ app.delete('/api/users/:id', auth, adminOnly, async (req, res) => {
 });
 
 // ====== PRODUCTOS ======
-// Devuelve todos con id = _id string, para que el frontend edite por _id real
 app.get('/api/products', auth, async (req, res) => {
   try {
     const database = await connectDB();
@@ -293,7 +291,6 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// Acepta _id (string) o id numérico como :id
 app.put('/api/products/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
@@ -543,6 +540,112 @@ app.get('/api/network', (req, res) => {
     }
   }
   res.json({ ips, port: PORT });
+});
+
+/* ===== NUEVO: FINANZAS ===== */
+app.get('/api/finance/month', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const year = +req.query.year, month = +req.query.month;
+    const prefix = `${year}-${String(month).padStart(2,'0')}`;
+    const days = await database.collection('finance').find({ date: { $regex: '^' + prefix } }).toArray();
+    const map = {};
+    days.forEach(d => { map[d.date] = d; });
+    res.json(map);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/finance/day', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { date } = req.body;
+    if (!date) return res.status(400).json({ error: 'Falta fecha' });
+    const existing = await database.collection('finance').findOne({ date });
+    const doc = { ...req.body, updatedAt: new Date().toISOString() };
+    if (existing) {
+      await database.collection('finance').updateOne({ _id: existing._id }, { $set: doc });
+    } else {
+      doc.createdAt = new Date().toISOString();
+      await database.collection('finance').insertOne(doc);
+    }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/finance/close-month', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { year, month } = req.body;
+    const prefix = `${year}-${String(month).padStart(2,'0')}`;
+    const days = await database.collection('finance').find({ date: { $regex: '^' + prefix } }).toArray();
+    const cash = days.reduce((s, d) => s + (+d.cash || 0), 0);
+    const transfer = days.reduce((s, d) => s + (+d.transfer || 0), 0);
+    await database.collection('finance_closures').insertOne({
+      year, month, cash, transfer, total: cash + transfer,
+      createdAt: new Date().toISOString()
+    });
+    res.json({ ok: true, cash, transfer, total: cash + transfer });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ===== NUEVO: SEGURIDAD / BACKUP ===== */
+async function exportAll() {
+  const database = await connectDB();
+  const collections = ['users','products','sales','purchases','finance','counters'];
+  const out = {};
+  for (const c of collections) out[c] = await database.collection(c).find({}).toArray();
+  return out;
+}
+
+app.get('/api/backup/export', auth, adminOnly, async (req, res) => {
+  try { res.json(await exportAll()); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/backup/save-db', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const data = await exportAll();
+    const name = 'backup-' + new Date().toISOString().replace(/[:.]/g,'-');
+    await database.collection('backups').insertOne({ name, createdAt: new Date().toISOString(), data });
+    res.json({ ok: true, name });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/backup/list', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const list = await database.collection('backups').find({}, { projection: { data: 0 } }).sort({ createdAt: -1 }).toArray();
+    res.json(list.map(b => ({ _id: b._id.toString(), name: b.name, createdAt: b.createdAt })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+async function restoreAll(data) {
+  const database = await connectDB();
+  const collections = ['users','products','sales','purchases','finance','counters'];
+  for (const c of collections) {
+    await database.collection(c).deleteMany({});
+    if (Array.isArray(data[c]) && data[c].length) {
+      await database.collection(c).insertMany(data[c]);
+    }
+  }
+}
+
+app.post('/api/backup/import', auth, adminOnly, async (req, res) => {
+  try {
+    await restoreAll(req.body);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/backup/restore-db/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const b = await database.collection('backups').findOne({ _id: new ObjectId(req.params.id) });
+    if (!b) return res.status(404).json({ error: 'Copia no encontrada' });
+    await restoreAll(b.data);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ====== INICIO ======
