@@ -205,3 +205,24 @@
 .fin-btn-secondary:hover { background: rgba(255,255,255,.15); }
 .fin-btn-danger { background: rgba(239,68,68,.2); color: #fca5a5; }
 .fin-btn-danger:hover { background: rgba(239,68,68,.35); }
+/* Inputs dentro de la tabla */
+.fin-cell-input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255,255,255,.05);
+  border: 1px solid rgba(255,255,255,.1);
+  color: #fff;
+  outline: none;
+  font-size: 13px;
+}
+.fin-cell-input:focus { border-color: #337bff; box-shadow: 0 0 0 2px rgba(51,123,255,.3); }
+.fin-cell-input.ta-r { text-align: right; }
+.fin-cell-input.ta-c { text-align: center; }
+.fin-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fin-check input[type="checkbox"] { accent-color: #337bff; }
+.fin-monto { width: 80px; }

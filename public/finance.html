@@ -9,7 +9,6 @@
 </head>
 <body class="fin-body">
 
-  <!-- ===== VISTA AÑOS ===== -->
   <section id="viewYears" class="fin-view">
     <h2 class="fin-title">Selecciona un año</h2>
     <div class="fin-years-2">
@@ -18,7 +17,6 @@
     </div>
   </section>
 
-  <!-- ===== VISTA MESES ===== -->
   <section id="viewMonths" class="fin-view hidden">
     <div class="fin-topbar">
       <button class="fin-back" id="backYears">← Años</button>
@@ -27,7 +25,6 @@
     <div class="fin-months-2" id="monthsGrid"></div>
   </section>
 
-  <!-- ===== VISTA DÍAS ===== -->
   <section id="viewDays" class="fin-view hidden">
     <div class="fin-topbar">
       <button class="fin-back" id="backMonths">← Meses</button>
@@ -39,7 +36,6 @@
     <div class="fin-grid" id="daysGrid"></div>
   </section>
 
-  <!-- ===== VISTA DÍA (TABLA) ===== -->
   <section id="viewDay" class="fin-view hidden">
     <div class="fin-topbar">
       <button class="fin-back" id="backDays">← Días</button>
@@ -52,12 +48,13 @@
         <thead>
           <tr>
             <th>Producto</th>
-            <th class="ta-r">Precio de Compra</th>
-            <th class="ta-r">Precio de Venta</th>
+            <th class="ta-r">Compra</th>
+            <th class="ta-r">Venta</th>
             <th class="ta-c">Cant.</th>
             <th class="ta-c">Transferencia</th>
             <th class="ta-c">Efectivo</th>
-            <th class="ta-r">Acciones</th>
+            <th>Nota</th>
+            <th class="ta-r">✕</th>
           </tr>
         </thead>
         <tbody id="dayRows"></tbody>
@@ -66,7 +63,7 @@
             <td colspan="4">Totales</td>
             <td class="ta-c fin-trans" id="totalTrans">$0.00</td>
             <td class="ta-c fin-cash" id="totalCash">$0.00</td>
-            <td class="ta-r" id="totalAll">$0.00</td>
+            <td colspan="2" class="ta-r" id="totalAll">$0.00</td>
           </tr>
         </tfoot>
       </table>
@@ -74,17 +71,17 @@
 
     <div class="fin-notes">
       <div>
-        <label>Referencia transferencia</label>
+        <label>Referencia transferencia (general del día)</label>
         <input id="finRef" type="text" class="fin-input">
       </div>
       <div>
-        <label>Anotaciones</label>
+        <label>Anotaciones generales del día</label>
         <input id="finNotes" type="text" class="fin-input">
       </div>
     </div>
 
     <div class="fin-actions">
-      <button id="addSale" class="fin-btn fin-btn-secondary">+ Agregar venta</button>
+      <button id="addSale" class="fin-btn fin-btn-secondary">+ Agregar fila</button>
       <button id="saveDay" class="fin-btn fin-btn-primary">Guardar día</button>
       <button id="closeDay" class="fin-btn fin-btn-danger">Cerrar caja del día</button>
     </div>
