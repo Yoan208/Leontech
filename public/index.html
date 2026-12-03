@@ -196,19 +196,68 @@
 
       <div class="p-4 md:p-8 flex-1">
         <section data-section="dashboard" class="view hidden space-y-6">
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="statsGrid"></div>
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div class="card">
-              <h3 class="font-semibold mb-4">Productos con bajo stock</h3>
-              <div id="lowStockList" class="space-y-2"></div>
-            </div>
-            <div class="card">
-              <h3 class="font-semibold mb-4">Últimas ventas</h3>
-              <div id="recentSales" class="space-y-2"></div>
-            </div>
-          </div>
-        </section>
+  <!-- Hero stats -->
+  <div class="dash-hero">
+    <div class="dash-hero-bg"></div>
+    <div class="dash-hero-content">
+      <div>
+        <h2 class="dash-hero-title">Panel de control</h2>
+        <p class="dash-hero-sub">Resumen en tiempo real de LeonTech</p>
+      </div>
+      <div class="dash-hero-clock" id="dashClock">--:--:--</div>
+    </div>
+    <div class="dash-hero-grid" id="statsGrid"></div>
+  </div>
 
+  <!-- Grid principal -->
+  <div class="dash-grid">
+    <div class="dash-card dash-card-wide">
+      <div class="dash-card-head">
+        <h3>Rendimiento</h3>
+        <span class="dash-pill" id="dashPeriod">Últimos 7 días</span>
+      </div>
+      <div class="dash-bars" id="dashBars"></div>
+    </div>
+
+    <div class="dash-card">
+      <div class="dash-card-head">
+        <h3>Bajo stock</h3>
+        <span class="dash-pill dash-pill-warn" id="lowStockCount">0</span>
+      </div>
+      <div id="lowStockList" class="dash-list"></div>
+    </div>
+
+    <div class="dash-card">
+      <div class="dash-card-head">
+        <h3>Últimas ventas</h3>
+        <span class="dash-pill" id="salesCount">0</span>
+      </div>
+      <div id="recentSales" class="dash-list"></div>
+    </div>
+
+    <div class="dash-card">
+      <div class="dash-card-head">
+        <h3>Top productos</h3>
+        <span class="dash-pill" id="topCount">0</span>
+      </div>
+      <div id="topProducts" class="dash-list"></div>
+    </div>
+
+    <div class="dash-card">
+      <div class="dash-card-head">
+        <h3>Salud del inventario</h3>
+      </div>
+      <div class="dash-donut-wrap">
+        <svg class="dash-donut" viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="50" class="dash-donut-bg"></circle>
+          <circle cx="60" cy="60" r="50" class="dash-donut-fg" id="dashDonut"></circle>
+        </svg>
+        <div class="dash-donut-label" id="dashDonutLabel">0%</div>
+      </div>
+      <div class="dash-donut-legend" id="dashDonutLegend"></div>
+    </div>
+  </div>
+</section>
         <section data-section="pos" class="view hidden">
           <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
             <div class="lg:col-span-3 space-y-4">

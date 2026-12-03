@@ -366,7 +366,6 @@ function renderDashboard() {
         <div class="text-right"><div class="text-sm font-bold text-brand-300">${fmt(v.total)}</div><div class="text-xs text-emerald-400">+${fmt(v.ganancia)}</div></div>
       </div>`).join('');
 }
-
 // ================= POS =================
 function renderPOS() {
   renderPosProducts();
