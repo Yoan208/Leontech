@@ -16,19 +16,62 @@ if (!MONGODB_URI) {
   process.exit(1);
 }
 
-app.use(express.json({ limit: '15mb' }));
+// Body límites: general pequeño, específicos grandes
+app.use('/api/products/bulk-photo', express.json({ limit: '15mb' }));
+app.use('/api/products/import', express.json({ limit: '15mb' }));
+app.use('/api/backup/import', express.json({ limit: '50mb' }));
+app.use(express.json({ limit: '1mb' }));
+
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ===== CACHÉ EN MEMORIA =====
+const cache = new Map();
+function cacheGet(key) {
+  const e = cache.get(key);
+  if (!e) return null;
+  if (Date.now() > e.exp) { cache.delete(key); return null; }
+  return e.val;
+}
+function cacheSet(key, val, ttlMs) {
+  cache.set(key, { val, exp: Date.now() + ttlMs });
+}
+function cacheInvalidate(prefix) {
+  for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
+}
 
 let db;
 
 async function connectDB() {
   if (db) return db;
-  const client = new MongoClient(MONGODB_URI);
+  const client = new MongoClient(MONGODB_URI, {
+    maxPoolSize: 10,
+    minPoolSize: 2,
+    maxIdleTimeMS: 30000,
+    serverSelectionTimeoutMS: 5000
+  });
   await client.connect();
   db = client.db('leotech');
   console.log('✅ Conectado a MongoDB Atlas (LeonTech)');
+  await ensureIndexes();
   await seedInitialData();
   return db;
+}
+
+async function ensureIndexes() {
+  try {
+    const products = db.collection('products');
+    await products.createIndex({ sku: 1 }, { unique: true, sparse: true });
+    await products.createIndex({ categoria: 1 });
+    await products.createIndex({ id: 1 }, { sparse: true });
+    await db.collection('sales').createIndex({ id: -1 });
+    await db.collection('finance').createIndex({ date: 1 });
+    await db.collection('users').createIndex({ usuario: 1 }, { unique: true, sparse: true });
+    await db.collection('audit').createIndex({ createdAt: -1 });
+    await db.collection('newsletter').createIndex({ email: 1 }, { unique: true, sparse: true });
+    console.log('📇 Índices asegurados');
+  } catch (e) {
+    console.warn('⚠️ Índices:', e.message);
+  }
 }
 
 async function seedInitialData() {
@@ -61,7 +104,10 @@ async function nextId(name) {
     { $inc: { [name]: 1 } },
     { returnDocument: 'after' }
   );
-  return res.value ? res.value[name] : 1;
+  if (!res) return 1;
+  if (typeof res[name] === 'number') return res[name];
+  if (res.value && typeof res.value[name] === 'number') return res.value[name];
+  return 1;
 }
 
 function normalizeProduct(doc) {
@@ -105,8 +151,38 @@ function adminOnly(req, res, next) {
   next();
 }
 
+// ====== RATE LIMIT CASERO EN LOGIN ======
+const loginAttempts = new Map();
+function loginRateLimit(req, res, next) {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const WINDOW = 60_000;
+  const MAX = 8;
+  const entry = loginAttempts.get(ip) || { count: 0, first: now };
+  if (now - entry.first > WINDOW) { entry.count = 0; entry.first = now; }
+  entry.count++;
+  loginAttempts.set(ip, entry);
+  if (entry.count > MAX) {
+    return res.status(429).json({ error: 'Demasiados intentos. Espera 1 minuto.' });
+  }
+  next();
+}
+
+// ====== AUDITORÍA ======
+async function audit(action, user, extra = {}) {
+  try {
+    const database = await connectDB();
+    await database.collection('audit').insertOne({
+      action,
+      user: user ? { id: user.id, nombre: user.nombre, rol: user.rol } : null,
+      extra,
+      createdAt: new Date().toISOString()
+    });
+  } catch {}
+}
+
 // ====== AUTH ======
-app.post('/api/login', async (req, res) => {
+app.post('/api/login', loginRateLimit, async (req, res) => {
   try {
     const database = await connectDB();
     const { usuario, password } = req.body;
@@ -119,6 +195,7 @@ app.post('/api/login', async (req, res) => {
       JWT_SECRET,
       { expiresIn: '12h' }
     );
+    await audit('login', { id: user._id.toString(), nombre: user.nombre, rol: user.rol });
     res.json({ token, user: { id: user._id.toString(), nombre: user.nombre, usuario: user.usuario, rol: user.rol } });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -127,15 +204,39 @@ app.post('/api/login', async (req, res) => {
 
 app.get('/api/me', auth, (req, res) => res.json(req.user));
 
-// ====== CATÁLOGO PÚBLICO ======
+// ====== CATÁLOGO PÚBLICO (SIN FOTO, CON CACHÉ) ======
 app.get('/api/catalog', async (req, res) => {
   try {
+    const cached = cacheGet('catalog');
+    if (cached) {
+      res.set('Cache-Control', 'public, max-age=60');
+      return res.json(cached);
+    }
     const database = await connectDB();
     const products = await database.collection('products')
       .find({ stock: { $gt: 0 } }, { projection: { nombre: 1, categoria: 1, precio: 1, sku: 1, stock: 1, caja: 1, foto: 1 } })
       .sort({ categoria: 1, nombre: 1 })
       .toArray();
-    res.json(products.map(normalizeProduct));
+    const out = products.map(p => ({ ...normalizeProduct(p), tieneFoto: !!p.foto, foto: '' }));
+    cacheSet('catalog', out, 60_000);
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json(out);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// ====== FOTO DE PRODUCTO BAJO DEMANDA ======
+app.get('/api/product/:id/photo', auth, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const idParam = req.params.id;
+    let filter = null;
+    if (/^[0-9a-fA-F]{24}$/.test(idParam)) filter = { _id: new ObjectId(idParam) };
+    else if (!isNaN(+idParam)) filter = { id: +idParam };
+    if (!filter) return res.status(400).json({ error: 'ID inválido' });
+    const p = await database.collection('products').findOne(filter, { projection: { foto: 1 } });
+    if (!p || !p.foto) return res.status(404).json({ error: 'Sin foto' });
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.json({ foto: p.foto });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -158,6 +259,7 @@ app.post('/api/users', auth, adminOnly, async (req, res) => {
     const result = await database.collection('users').insertOne({
       nombre, usuario, password: bcrypt.hashSync(password, 10), rol, createdAt: new Date().toISOString()
     });
+    await audit('user.create', req.user, { usuario });
     res.json({ id: result.insertedId.toString(), nombre, usuario, rol });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -172,6 +274,7 @@ app.put('/api/users/:id', auth, adminOnly, async (req, res) => {
     if (rol) update.rol = rol;
     if (password) update.password = bcrypt.hashSync(password, 10);
     await database.collection('users').updateOne({ _id: new ObjectId(req.params.id) }, { $set: update });
+    await audit('user.update', req.user, { id: req.params.id });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -182,16 +285,31 @@ app.delete('/api/users/:id', auth, adminOnly, async (req, res) => {
     const user = await database.collection('users').findOne({ _id: new ObjectId(req.params.id) });
     if (user?.usuario === 'bryan') return res.status(400).json({ error: 'No puedes eliminar el usuario principal' });
     await database.collection('users').deleteOne({ _id: new ObjectId(req.params.id) });
+    await audit('user.delete', req.user, { id: req.params.id });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ====== PRODUCTOS ======
+// ====== PRODUCTOS (SIN FOTO, CON CACHÉ) ======
 app.get('/api/products', auth, async (req, res) => {
   try {
+    const cached = cacheGet('products');
+    if (cached) return res.json(cached);
+
     const database = await connectDB();
-    const products = await database.collection('products').find({}).sort({ categoria: 1, nombre: 1 }).toArray();
-    res.json(products.map(normalizeProduct));
+    const products = await database.collection('products')
+      .find({}, { projection: { foto: 0 } })
+      .sort({ categoria: 1, nombre: 1 })
+      .toArray();
+    const out = products.map(p => ({ ...normalizeProduct(p), tieneFoto: !!p.foto, foto: '' }));
+    // Como no hemos traído foto, no podemos saber si tiene. Hacemos una consulta rápida de cuáles tienen.
+    const conFoto = await database.collection('products')
+      .find({ foto: { $exists: true, $ne: '' } }, { projection: { _id: 1 } })
+      .toArray();
+    const setConFoto = new Set(conFoto.map(x => x._id.toString()));
+    const final = out.map(p => ({ ...p, tieneFoto: setConFoto.has(p._mongoId) }));
+    cacheSet('products', final, 30_000);
+    res.json(final);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -212,7 +330,10 @@ app.post('/api/products', auth, adminOnly, async (req, res) => {
       foto: foto || ''
     };
     const result = await database.collection('products').insertOne(doc);
-    res.json(normalizeProduct({ ...doc, _id: result.insertedId }));
+    await audit('product.create', req.user, { sku });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
+    res.json({ ...normalizeProduct({ ...doc, _id: result.insertedId }), tieneFoto: !!foto, foto: '' });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -234,7 +355,10 @@ app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
         { $inc: { stock: +stock || 0 }, $set: setFields }
       );
       const updated = await database.collection('products').findOne({ _id: existing._id });
-      return res.json({ merged: true, product: normalizeProduct(updated) });
+      await audit('product.upsert.merge', req.user, { sku, stock });
+      cacheInvalidate('products');
+      cacheInvalidate('catalog');
+      return res.json({ merged: true, product: { ...normalizeProduct(updated), foto: '', tieneFoto: !!updated.foto } });
     }
     const id = await nextId('product');
     const doc = {
@@ -246,7 +370,10 @@ app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
       foto: foto || ''
     };
     const result = await database.collection('products').insertOne(doc);
-    res.json({ merged: false, product: normalizeProduct({ ...doc, _id: result.insertedId }) });
+    await audit('product.upsert.create', req.user, { sku });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
+    res.json({ merged: false, product: { ...normalizeProduct({ ...doc, _id: result.insertedId }), foto: '', tieneFoto: !!foto } });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -272,7 +399,7 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
           { $inc: { stock: +stock || 0 }, $set: setFields }
         );
         const updated = await database.collection('products').findOne({ _id: existing._id });
-        results.push({ merged: true, product: normalizeProduct(updated) });
+        results.push({ merged: true, product: { ...normalizeProduct(updated), foto: '', tieneFoto: !!updated.foto } });
       } else {
         const id = await nextId('product');
         const doc = {
@@ -284,9 +411,12 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
           foto: foto || ''
         };
         const result = await database.collection('products').insertOne(doc);
-        results.push({ merged: false, product: normalizeProduct({ ...doc, _id: result.insertedId }) });
+        results.push({ merged: false, product: { ...normalizeProduct({ ...doc, _id: result.insertedId }), foto: '', tieneFoto: !!foto } });
       }
     }
+    await audit('product.upsert.batch', req.user, { count: results.length });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true, results });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -312,8 +442,11 @@ app.put('/api/products/:id', auth, adminOnly, async (req, res) => {
 
     const result = await database.collection('products').updateOne(filter, { $set: update });
     if (result.matchedCount === 0) return res.status(404).json({ error: 'Producto no encontrado' });
-    const updated = await database.collection('products').findOne(filter);
-    res.json({ ok: true, product: normalizeProduct(updated) });
+    const updated = await database.collection('products').findOne(filter, { projection: { foto: 0 } });
+    await audit('product.update', req.user, { id: idParam });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
+    res.json({ ok: true, product: { ...normalizeProduct(updated), foto: '', tieneFoto: !!update.foto } });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -326,6 +459,9 @@ app.delete('/api/products/:id', auth, adminOnly, async (req, res) => {
     else if (!isNaN(+idParam)) filter = { id: +idParam };
     if (!filter) return res.status(400).json({ error: 'ID inválido' });
     await database.collection('products').deleteOne(filter);
+    await audit('product.delete', req.user, { id: idParam });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -335,6 +471,9 @@ app.post('/api/products/clear', auth, adminOnly, async (req, res) => {
     const database = await connectDB();
     await database.collection('products').deleteMany({});
     await database.collection('counters').updateOne({ _id: 'main' }, { $set: { product: 1 } });
+    await audit('products.clear', req.user);
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -362,6 +501,9 @@ app.post('/api/products/bulk-photo', auth, adminOnly, async (req, res) => {
     }
 
     const result = await database.collection('products').updateMany(filter, { $set: { foto } });
+    await audit('product.bulk-photo', req.user, { modified: result.modifiedCount });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true, modified: result.modifiedCount });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -411,15 +553,20 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
         added++;
       }
     }
+    await audit('products.import', req.user, { added, updated, mode });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true, added, updated });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ====== VENTAS ======
+// ====== VENTAS (CON PAGINACIÓN) ======
 app.get('/api/sales', auth, async (req, res) => {
   try {
     const database = await connectDB();
-    const sales = await database.collection('sales').find({}).sort({ id: -1 }).toArray();
+    const limit = Math.min(+req.query.limit || 500, 2000);
+    const skip = +req.query.skip || 0;
+    const sales = await database.collection('sales').find({}).sort({ id: -1 }).skip(skip).limit(limit).toArray();
     res.json(sales.map(clean));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -427,7 +574,7 @@ app.get('/api/sales', auth, async (req, res) => {
 app.post('/api/sales', auth, async (req, res) => {
   try {
     const database = await connectDB();
-    const { items } = req.body;
+    const { items, coupon } = req.body;
     if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Carrito vacío' });
     const saleItems = [];
     let total = 0, costoTotal = 0;
@@ -447,17 +594,32 @@ app.post('/api/sales', auth, async (req, res) => {
       });
     }
 
+    let descuento = 0, couponData = null;
+    if (coupon) {
+      const c = await database.collection('coupons').findOne({ code: String(coupon).toUpperCase(), active: true });
+      if (c && (!c.expires || new Date(c.expires) > new Date()) && (c.uses || 0) < (c.maxUses || 999999)) {
+        descuento = c.type === 'percent' ? total * (c.value / 100) : Math.min(c.value, total);
+        couponData = { code: c.code, type: c.type, value: c.value, descuento };
+        await database.collection('coupons').updateOne({ _id: c._id }, { $inc: { uses: 1 } });
+      }
+    }
+
     const sale = {
       id: await nextId('sale'),
       fecha: new Date().toISOString(),
       vendedor: req.user.nombre,
       vendedorId: req.user.id,
       items: saleItems,
-      total,
+      total: total - descuento,
       costoTotal,
-      ganancia: total - costoTotal
+      ganancia: (total - descuento) - costoTotal,
+      descuento,
+      coupon: couponData
     };
     await database.collection('sales').insertOne(sale);
+    await audit('sale.create', req.user, { saleId: sale.id, total: sale.total });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json(clean(sale));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -467,6 +629,7 @@ app.post('/api/sales/clear', auth, adminOnly, async (req, res) => {
     const database = await connectDB();
     await database.collection('sales').deleteMany({});
     await database.collection('counters').updateOne({ _id: 'main' }, { $set: { sale: 1 } });
+    await audit('sales.clear', req.user);
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -474,7 +637,7 @@ app.post('/api/sales/clear', auth, adminOnly, async (req, res) => {
 app.delete('/api/sales/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { restore } = req.query;
+    const { restore, motivo } = req.query;
     const numericId = +req.params.id;
     const sale = await database.collection('sales').findOne({ id: numericId });
     if (!sale) return res.status(404).json({ error: 'Venta no encontrada' });
@@ -486,6 +649,9 @@ app.delete('/api/sales/:id', auth, adminOnly, async (req, res) => {
       }
     }
     await database.collection('sales').deleteOne({ id: numericId });
+    await audit('sale.delete', req.user, { saleId: numericId, restore, motivo: motivo || '' });
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -511,6 +677,7 @@ app.post('/api/purchases', auth, adminOnly, async (req, res) => {
       fechaVenta: fechaVenta || ''
     };
     await database.collection('purchases').insertOne(doc);
+    await audit('purchase.create', req.user, { id });
     res.json(doc);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -524,6 +691,7 @@ app.put('/api/purchases/:id', auth, adminOnly, async (req, res) => {
     if (req.body.fechaCompra !== undefined) update.fechaCompra = req.body.fechaCompra;
     if (req.body.fechaVenta !== undefined) update.fechaVenta = req.body.fechaVenta;
     await database.collection('purchases').updateOne({ id: +req.params.id }, { $set: update });
+    await audit('purchase.update', req.user, { id: +req.params.id });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -532,6 +700,7 @@ app.delete('/api/purchases/:id', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
     await database.collection('purchases').deleteOne({ id: +req.params.id });
+    await audit('purchase.delete', req.user, { id: +req.params.id });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -541,6 +710,7 @@ app.post('/api/purchases/clear', auth, adminOnly, async (req, res) => {
     const database = await connectDB();
     await database.collection('purchases').deleteMany({});
     await database.collection('counters').updateOne({ _id: 'main' }, { $set: { purchase: 1 } });
+    await audit('purchases.clear', req.user);
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -553,6 +723,9 @@ app.post('/api/reset', auth, adminOnly, async (req, res) => {
     await database.collection('sales').deleteMany({});
     await database.collection('purchases').deleteMany({});
     await database.collection('counters').updateOne({ _id: 'main' }, { $set: { product: 1, sale: 1, purchase: 1 } });
+    await audit('reset.total', req.user);
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -569,7 +742,7 @@ app.get('/api/network', (req, res) => {
   res.json({ ips, port: PORT });
 });
 
-/* ===== NUEVO: FINANZAS ===== */
+/* ===== FINANZAS ===== */
 app.get('/api/finance/month', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
@@ -615,10 +788,10 @@ app.post('/api/finance/close-month', auth, adminOnly, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* ===== NUEVO: SEGURIDAD / BACKUP ===== */
+/* ===== SEGURIDAD / BACKUP ===== */
 async function exportAll() {
   const database = await connectDB();
-  const collections = ['users','products','sales','purchases','finance','counters'];
+  const collections = ['users','products','sales','purchases','finance','counters','coupons','newsletter','audit'];
   const out = {};
   for (const c of collections) out[c] = await database.collection(c).find({}).toArray();
   return out;
@@ -649,7 +822,7 @@ app.get('/api/backup/list', auth, adminOnly, async (req, res) => {
 
 async function restoreAll(data) {
   const database = await connectDB();
-  const collections = ['users','products','sales','purchases','finance','counters'];
+  const collections = ['users','products','sales','purchases','finance','counters','coupons','newsletter','audit'];
   for (const c of collections) {
     await database.collection(c).deleteMany({});
     if (Array.isArray(data[c]) && data[c].length) {
@@ -661,6 +834,8 @@ async function restoreAll(data) {
 app.post('/api/backup/import', auth, adminOnly, async (req, res) => {
   try {
     await restoreAll(req.body);
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -671,9 +846,110 @@ app.post('/api/backup/restore-db/:id', auth, adminOnly, async (req, res) => {
     const b = await database.collection('backups').findOne({ _id: new ObjectId(req.params.id) });
     if (!b) return res.status(404).json({ error: 'Copia no encontrada' });
     await restoreAll(b.data);
+    cacheInvalidate('products');
+    cacheInvalidate('catalog');
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+/* ===== COMPARTIR PRODUCTO ===== */
+app.get('/api/share/:sku', async (req, res) => {
+  try {
+    const database = await connectDB();
+    const p = await database.collection('products').findOne({ sku: req.params.sku });
+    if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
+    const base = `${req.protocol}://${req.get('host')}`;
+    res.json({
+      ok: true,
+      url: `${base}/?sku=${encodeURIComponent(p.sku)}`,
+      product: { ...normalizeProduct(p), foto: '', tieneFoto: !!p.foto }
+    });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+/* ===== NEWSLETTER ===== */
+app.post('/api/newsletter', async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { email, nombre } = req.body;
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      return res.status(400).json({ error: 'Email inválido' });
+    }
+    await database.collection('newsletter').updateOne(
+      { email: email.toLowerCase() },
+      { $set: { email: email.toLowerCase(), nombre: nombre || '', updatedAt: new Date().toISOString() }, $setOnInsert: { createdAt: new Date().toISOString() } },
+      { upsert: true }
+    );
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+/* ===== CUPONES ===== */
+app.get('/api/coupons', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const list = await database.collection('coupons').find({}).toArray();
+    res.json(list.map(clean));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/coupons', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { code, type, value, maxUses, expires } = req.body;
+    if (!code || !type || value === undefined) return res.status(400).json({ error: 'Datos incompletos' });
+    await database.collection('coupons').insertOne({
+      code: String(code).toUpperCase(),
+      type: type === 'percent' ? 'percent' : 'fixed',
+      value: +value || 0,
+      maxUses: +maxUses || 999999,
+      uses: 0,
+      expires: expires || null,
+      active: true,
+      createdAt: new Date().toISOString()
+    });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/coupons/validate', auth, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { code } = req.body;
+    const c = await database.collection('coupons').findOne({ code: String(code || '').toUpperCase(), active: true });
+    if (!c) return res.status(404).json({ error: 'Cupón no encontrado' });
+    if (c.expires && new Date(c.expires) < new Date()) return res.status(400).json({ error: 'Cupón expirado' });
+    if ((c.uses || 0) >= (c.maxUses || 999999)) return res.status(400).json({ error: 'Cupón agotado' });
+    res.json({ ok: true, coupon: { code: c.code, type: c.type, value: c.value } });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+/* ===== AUDITORÍA ===== */
+app.get('/api/audit', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const limit = Math.min(+req.query.limit || 100, 500);
+    const list = await database.collection('audit').find({}).sort({ createdAt: -1 }).limit(limit).toArray();
+    res.json(list.map(clean));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Backup automático diario
+let lastBackupDate = null;
+setInterval(async () => {
+  try {
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    if (now.getHours() === 3 && lastBackupDate !== today) {
+      const database = await connectDB();
+      const data = await exportAll();
+      const name = 'auto-' + new Date().toISOString().replace(/[:.]/g,'-');
+      await database.collection('backups').insertOne({ name, createdAt: new Date().toISOString(), data });
+      lastBackupDate = today;
+      console.log('🗄️ Backup automático:', name);
+    }
+  } catch {}
+}, 60 * 60 * 1000);
 
 // ====== INICIO ======
 connectDB().then(() => {
