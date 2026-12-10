@@ -1,0 +1,124 @@
+/* ===== DECORACIÓN NAVIDEÑA ===== */
+
+/* Nieve */
+#snowCanvas {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Luces de navidad en el topbar */
+.christmas-lights {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 6px;
+  z-index: 40;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    #ff2d2d 0 18px, #0f0 18px 36px, #ffd700 36px 54px, #2d7dff 54px 72px
+  );
+  animation: lightsBlink 1.2s infinite alternate;
+}
+@keyframes lightsBlink {
+  0%   { filter: brightness(1); }
+  100% { filter: brightness(1.8) saturate(1.4); }
+}
+
+/* Gorrito de Santa (pseudo-elemento reutilizable) */
+.santa-hat { position: relative; }
+.santa-hat::after {
+  content: '';
+  position: absolute;
+  top: -18px; left: 50%;
+  transform: translateX(-50%) rotate(-8deg);
+  width: 46px; height: 26px;
+  background:
+    radial-gradient(circle at 88% 22%, #fff 6px, transparent 7px),
+    linear-gradient(135deg, #d40000, #ff4d4d);
+  border-radius: 50% 50% 4px 4px / 60% 60% 4px 4px;
+  box-shadow: 0 2px 6px rgba(0,0,0,.4);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Copo decorativo en fondo */
+.snowflake {
+  position: fixed;
+  top: -20px;
+  color: #fff;
+  opacity: .6;
+  pointer-events: none;
+  z-index: 1;
+  animation: fall linear infinite;
+}
+@keyframes fall {
+  to { transform: translateY(110vh) rotate(360deg); }
+}
+
+/* Banner navideño landing */
+.xmas-banner {
+  max-width: 1100px;
+  margin: 18px auto 0;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #b30000, #ff4d4d 40%, #0a7d0a 60%, #0fbf0f);
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: .3px;
+  box-shadow: 0 6px 24px rgba(255,0,0,.25);
+  animation: bannerPulse 3s ease-in-out infinite;
+}
+@keyframes bannerPulse {
+  0%,100% { box-shadow: 0 6px 24px rgba(255,0,0,.25); }
+  50%     { box-shadow: 0 6px 34px rgba(15,191,15,.45); }
+}
+
+/* Santa flotante */
+#santaFloat {
+  position: fixed;
+  bottom: 18px; right: 18px;
+  font-size: 42px;
+  z-index: 45;
+  cursor: pointer;
+  filter: drop-shadow(0 4px 10px rgba(0,0,0,.5));
+  animation: santaBob 2.2s ease-in-out infinite;
+  user-select: none;
+}
+@keyframes santaBob {
+  0%,100% { transform: translateY(0) rotate(-4deg); }
+  50%     { transform: translateY(-10px) rotate(4deg); }
+}
+#santaFloat:hover { transform: scale(1.15); }
+
+/* Nieve dentro de tarjetas destacadas */
+.featured-xmas {
+  position: relative;
+}
+.featured-xmas::before {
+  content: '❄';
+  position: absolute;
+  top: 4px; left: 6px;
+  color: #fff;
+  opacity: .7;
+  font-size: 12px;
+}
+
+/* Tono navideño sutil al footer */
+footer { position: relative; }
+footer::before {
+  content: '🎄 ¡Felices fiestas de parte de LeonTech! 🎁';
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #ffcccc;
+  letter-spacing: .5px;
+}
+
+/* Modo navideño: acentos verdes/rojos en botones primarios */
+body.xmas-on .btn-primary {
+  background: linear-gradient(135deg, #b30000, #0a7d0a) !important;
+}
