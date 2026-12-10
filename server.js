@@ -339,6 +339,33 @@ app.post('/api/products/clear', auth, adminOnly, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ====== ACTUALIZAR FOTO EN MASA ======
+app.post('/api/products/bulk-photo', auth, adminOnly, async (req, res) => {
+  try {
+    const database = await connectDB();
+    const { ids, foto, categoria } = req.body;
+    if (foto === undefined) return res.status(400).json({ error: 'Falta la foto' });
+
+    let filter;
+    if (Array.isArray(ids) && ids.length) {
+      const objectIds = ids.filter(x => /^[0-9a-fA-F]{24}$/.test(x)).map(x => new ObjectId(x));
+      const numericIds = ids.filter(x => !/^[0-9a-fA-F]{24}$/.test(x) && !isNaN(+x)).map(x => +x);
+      filter = { $or: [
+        ...(objectIds.length ? [{ _id: { $in: objectIds } }] : []),
+        ...(numericIds.length ? [{ id: { $in: numericIds } }] : [])
+      ]};
+      if (!filter.$or.length) return res.status(400).json({ error: 'IDs inválidos' });
+    } else if (categoria) {
+      filter = { categoria };
+    } else {
+      return res.status(400).json({ error: 'Indica ids o categoría' });
+    }
+
+    const result = await database.collection('products').updateMany(filter, { $set: { foto } });
+    res.json({ ok: true, modified: result.modifiedCount });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 app.post('/api/products/import', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();

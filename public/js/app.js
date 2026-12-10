@@ -10,7 +10,8 @@ const state = {
   cart: [],
   currentView: 'dashboard',
   editingProduct: null,
-  editingUser: null
+  editingUser: null,
+  selectedProducts: new Set()
 };
 
 // ================= UTILS =================
@@ -507,9 +508,12 @@ function renderInventory() {
     return true;
   });
   $('#invTable').innerHTML = list.length === 0
-    ? '<tr><td colspan="10" class="text-center text-slate-400 py-6">Sin resultados</td></tr>'
+    ? '<tr><td colspan="11" class="text-center text-slate-400 py-6">Sin resultados</td></tr>'
     : list.map(p => `
       <tr class="border-b border-white/5 hover:bg-white/5">
+        <td class="py-2 px-2">
+          <input type="checkbox" class="inv-check accent-brand-500" data-id="${p.id}" ${state.selectedProducts.has(p.id) ? 'checked' : ''}>
+        </td>
         <td class="py-2 px-2">
           <img src="${productImage(p)}" alt="" class="w-10 h-10 rounded object-cover border border-white/10">
         </td>
@@ -526,6 +530,18 @@ function renderInventory() {
           <button class="text-red-400 hover:text-red-300 text-xs" onclick="deleteProduct('${p.id}')">Eliminar</button>
         </td>
       </tr>`).join('');
+
+  // Listeners de selección
+  $$('.inv-check').forEach(cb => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) state.selectedProducts.add(cb.dataset.id);
+      else state.selectedProducts.delete(cb.dataset.id);
+      updateBulkBar();
+    });
+  });
+  const all = $('#invSelectAll');
+  if (all) all.checked = list.length > 0 && list.every(p => state.selectedProducts.has(p.id));
+  updateBulkBar();
 }
 $('#invSearch').addEventListener('input', renderInventory);
 $('#invCat').addEventListener('change', renderInventory);
@@ -548,6 +564,66 @@ window.deleteProduct = async (id) => {
   } catch (err) { toast(err.message, 'error'); }
 };
 
+// ===== Barra de selección múltiple =====
+function updateBulkBar() {
+  const n = state.selectedProducts.size;
+  const bar = $('#bulkBar');
+  if (!bar) return;
+  bar.classList.toggle('hidden', n === 0);
+  const c = $('#bulkCount'); if (c) c.textContent = `${n} seleccionado(s)`;
+}
+
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'invSelectAll') {
+    const checked = e.target.checked;
+    $$('.inv-check').forEach(cb => {
+      cb.checked = checked;
+      if (checked) state.selectedProducts.add(cb.dataset.id);
+      else state.selectedProducts.delete(cb.dataset.id);
+    });
+    updateBulkBar();
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.id === 'bulkClear') {
+    state.selectedProducts.clear();
+    $$('.inv-check').forEach(cb => cb.checked = false);
+    const all = $('#invSelectAll'); if (all) all.checked = false;
+    updateBulkBar();
+  }
+  if (e.target && e.target.id === 'bulkApplyPhoto') {
+    (async () => {
+      const file = $('#bulkPhotoInput').files[0];
+      if (!file) return toast('Selecciona una foto', 'error');
+      if (state.selectedProducts.size === 0) return toast('Selecciona al menos un producto', 'error');
+      try {
+        const foto = await compressImage(file);
+        const ids = [...state.selectedProducts];
+        const r = await API('/products/bulk-photo', { method: 'POST', body: JSON.stringify({ ids, foto }) });
+        await loadProducts();
+        state.selectedProducts.clear();
+        renderInventory();
+        toast(`Foto aplicada a ${r.modified} producto(s)`, 'success');
+      } catch (err) { toast(err.message, 'error'); }
+    })();
+  }
+  if (e.target && e.target.id === 'bulkRemovePhoto') {
+    (async () => {
+      if (state.selectedProducts.size === 0) return toast('Selecciona al menos un producto', 'error');
+      if (!confirm('¿Quitar la foto a los productos seleccionados?')) return;
+      try {
+        const ids = [...state.selectedProducts];
+        const r = await API('/products/bulk-photo', { method: 'POST', body: JSON.stringify({ ids, foto: '' }) });
+        await loadProducts();
+        state.selectedProducts.clear();
+        renderInventory();
+        toast(`Foto quitada a ${r.modified} producto(s)`, 'success');
+      } catch (err) { toast(err.message, 'error'); }
+    })();
+  }
+});
+
 // ===== FORMULARIO DE PRODUCTO (alta y edición) =====
 function productModal(p = null) {
   const isEdit = !!p;
@@ -562,6 +638,10 @@ function productModal(p = null) {
           <div class="flex-1">
             <label class="text-xs text-slate-400 mb-1 block">Foto (opcional, se comprime sola)</label>
             <input id="editFotoInput" type="file" accept="image/*" class="input text-xs">
+            <label class="flex items-center gap-2 mt-1.5 text-[11px] text-slate-300 cursor-pointer">
+              <input type="checkbox" id="applyPhotoToCat" class="accent-brand-500">
+              Aplicar esta foto a <b>todos</b> los de la categoría <span class="text-brand-300">${prod.categoria}</span>
+            </label>
           </div>
         </div>
         <div>
@@ -645,6 +725,14 @@ function productModal(p = null) {
         foto: nuevaFoto
       };
       try {
+        const applyToCat = $('#applyPhotoToCat')?.checked;
+        if (applyToCat && nuevaFoto) {
+          const r = await API('/products/bulk-photo', {
+            method: 'POST',
+            body: JSON.stringify({ categoria: data.categoria, foto: nuevaFoto })
+          });
+          toast(`Foto aplicada a ${r.modified} producto(s) de ${data.categoria}`, 'success');
+        }
         await API('/products/' + prod.id, { method: 'PUT', body: JSON.stringify(data) });
         await loadProducts();
         renderInventory();
@@ -670,6 +758,10 @@ function productModal(p = null) {
         <div class="flex-1">
           <label class="text-xs text-slate-400 mb-1 block">Foto (opcional, se comprime sola)</label>
           <input id="newFotoInput" type="file" accept="image/*" class="input text-xs">
+          <label class="flex items-center gap-2 mt-1.5 text-[11px] text-slate-300 cursor-pointer">
+            <input type="checkbox" id="applyNewPhotoToCat" class="accent-brand-500">
+            Aplicar esta foto a <b>todos</b> los de la categoría elegida
+          </label>
         </div>
       </div>
 
@@ -924,6 +1016,10 @@ function productModal(p = null) {
         renderInventory();
         closeModal();
         toast(`${created} nuevo(s), ${merged} suma(n) de stock`, 'success');
+        if ($('#applyNewPhotoToCat')?.checked && nuevaFoto) {
+          const r2 = await API('/products/bulk-photo', { method: 'POST', body: JSON.stringify({ categoria: 'Cover', foto: nuevaFoto }) });
+          toast(`Foto aplicada a ${r2.modified} Cover(s)`, 'success');
+        }
       } catch (err) { toast(err.message, 'error'); }
     } else {
       const costo = +$('#fCosto').value || 0;
@@ -947,6 +1043,10 @@ function productModal(p = null) {
         closeModal();
         if (res.merged) toast(`Stock sumado: ${res.product.nombre} → ${res.product.stock} u.`, 'success');
         else toast('Producto agregado', 'success');
+        if ($('#applyNewPhotoToCat')?.checked && nuevaFoto) {
+          const r2 = await API('/products/bulk-photo', { method: 'POST', body: JSON.stringify({ categoria: cat, foto: nuevaFoto }) });
+          toast(`Foto aplicada a ${r2.modified} producto(s) de ${cat}`, 'success');
+        }
       } catch (err) { toast(err.message, 'error'); }
     }
   });

@@ -301,10 +301,21 @@
               <button id="addProductBtn" class="btn-primary admin-only">+ Agregar</button>
             </div>
           </div>
+
+          <!-- Barra de acciones múltiples -->
+          <div id="bulkBar" class="hidden mb-2 flex flex-wrap items-center gap-2 p-2 rounded-lg bg-brand-600/20 border border-brand-500/40">
+            <span id="bulkCount" class="text-sm font-medium text-brand-200"></span>
+            <input type="file" id="bulkPhotoInput" accept="image/*" class="input text-xs flex-1 max-w-xs">
+            <button id="bulkApplyPhoto" class="btn-primary text-sm">Aplicar foto</button>
+            <button id="bulkRemovePhoto" class="btn-secondary text-sm">Quitar foto</button>
+            <button id="bulkClear" class="btn-secondary text-sm">Cancelar</button>
+          </div>
+
           <div class="card overflow-x-auto">
             <table class="w-full text-sm">
               <thead>
                 <tr class="text-left text-slate-400 border-b border-white/10">
+                  <th class="py-2 px-2"><input type="checkbox" id="invSelectAll" class="accent-brand-500"></th>
                   <th class="py-2 px-2">Foto</th>
                   <th class="py-2 px-2">SKU</th>
                   <th class="py-2 px-2">Nombre</th>
