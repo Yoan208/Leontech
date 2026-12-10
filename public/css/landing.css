@@ -1,0 +1,35 @@
+/* ===== LANDING INTERACTIVA ===== */
+#featuredCarousel::-webkit-scrollbar { display: none; }
+
+#featuredCarousel > * {
+  scroll-snap-align: start;
+}
+
+/* Aparición del grid */
+.reveal {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity .6s ease, transform .6s ease;
+}
+.reveal.reveal-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Banner promo */
+#promoBanner {
+  background-size: 200% 200%;
+  animation: promoGlow 8s ease infinite;
+}
+@keyframes promoGlow {
+  0%,100% { background-position: 0% 50%; }
+  50%     { background-position: 100% 50%; }
+}
+
+/* Hover tarjetas carrusel */
+#featuredCarousel .card {
+  transition: transform .3s ease, border-color .3s ease, box-shadow .3s ease;
+}
+#featuredCarousel .card:hover {
+  box-shadow: 0 10px 30px rgba(51,123,255,.15);
+}

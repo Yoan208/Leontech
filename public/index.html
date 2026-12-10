@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/css/animations.css" />
   <!-- 🎄 Decoración navideña (CSS) -->
   <link rel="stylesheet" href="/css/christmas.css" />
+  <!-- ✨ Landing interactiva (CSS) -->
+  <link rel="stylesheet" href="/css/landing.css" />
   <script>
     tailwind.config = {
       theme: {
@@ -81,11 +83,45 @@
       </div>
     </section>
 
+    <!-- ===== ANUNCIOS ROTATIVOS ===== -->
+    <section class="max-w-6xl mx-auto px-4 md:px-8 pb-10">
+      <div id="promoBanner" class="relative overflow-hidden rounded-2xl border border-brand-500/30 bg-gradient-to-r from-brand-700/40 via-ink-800 to-indigo-700/30 p-5 md:p-6 transition-all duration-500">
+        <div class="flex items-center gap-4">
+          <div class="text-4xl" id="promoIcon">🎄</div>
+          <div class="flex-1 min-w-0">
+            <div class="text-xs uppercase tracking-wider text-brand-300 font-semibold" id="promoTag">Promo</div>
+            <div class="text-lg md:text-xl font-bold truncate" id="promoTitle">Cargando anuncios…</div>
+            <div class="text-sm text-slate-400 truncate" id="promoText"></div>
+          </div>
+          <button id="promoBtn" class="btn-primary text-sm whitespace-nowrap hidden">Ver</button>
+        </div>
+        <div class="absolute bottom-0 left-0 h-1 bg-brand-400" id="promoBar" style="width:0%"></div>
+      </div>
+    </section>
+
+    <!-- ===== CARRUSEL DE PRODUCTOS DESTACADOS ===== -->
+    <section class="max-w-6xl mx-auto px-4 md:px-8 pb-12">
+      <div class="flex items-end justify-between mb-4">
+        <div>
+          <h2 class="text-2xl font-bold">Lo más visto</h2>
+          <p class="text-sm text-slate-400">Productos que se mueven y se anuncian solos.</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="carouselPrev" class="btn-secondary text-sm px-3">←</button>
+          <button id="carouselNext" class="btn-secondary text-sm px-3">→</button>
+        </div>
+      </div>
+      <div class="relative">
+        <div id="featuredCarousel" class="flex gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory pb-3" style="scrollbar-width:none;"></div>
+      </div>
+    </section>
+
+    <!-- ===== GRID DE PRODUCTOS CON HOVER ===== -->
     <section class="max-w-6xl mx-auto px-4 md:px-8 pb-20">
       <div class="flex items-end justify-between mb-4">
         <div>
           <h2 class="text-2xl font-bold">Catálogo destacado</h2>
-          <p class="text-sm text-slate-400">Una muestra de lo que tenemos disponible.</p>
+          <p class="text-sm text-slate-400">Pasa el ratón y descubre.</p>
         </div>
         <button id="viewAllBtn" class="btn-secondary text-sm">Ver todo</button>
       </div>
@@ -453,5 +489,7 @@
   <script src="/js/security.js"></script>
   <!-- 🎄 Decoración navideña (JS) -->
   <script src="/js/christmas.js"></script>
+  <!-- ✨ Landing interactiva (JS) -->
+  <script src="/js/landing.js"></script>
 </body>
 </html>
