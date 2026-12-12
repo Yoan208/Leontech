@@ -2,10 +2,10 @@
 (function () {
   const $ = (s) => document.querySelector(s);
   const promos = [
-    { icon:'🎄', tag:'Navidad', title:'¡Felices fiestas de parte de LeonTech!', text:'Descuentos especiales en covers y micas.', btn:'Ver ofertas' },
+    { icon:'🎄', tag:'Navidad', title:'¡Felices fiestas de parte de LeonTech!', text:'Descubre las ofertas en covers y micas.', btn:'Ver ofertas' },
     { icon:'⚡', tag:'Express', title:'Reparación en el día', text:'Diagnóstico gratis y entrega rápida.', btn:'Saber más' },
-    { icon:'🔋', tag:'Baterías', title:'Baterías originales con garantía', text:'Cambio en menos de 1 hora.', btn:'Ver baterías' },
-    { icon:'🛡️', tag:'Micas', title:'Protección premium', text:'Micas templadas desde $5.', btn:'Ver micas' }
+    { icon:'🔋', tag:'Baterías', title:'Baterías nuevas y con garantía', text:'Cambio en muy poco tiempo.', btn:'Ver baterías' },
+    { icon:'🛡️', tag:'Micas', title:'Protección premium', text:'Micas de cristal y Anti Espias desde 2000$.', btn:'Ver micas' }
   ];
   let idx = 0;
 
