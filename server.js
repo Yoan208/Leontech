@@ -16,12 +16,10 @@ if (!MONGODB_URI) {
   process.exit(1);
 }
 
-// Body límites: general pequeño, específicos grandes
 app.use('/api/products/bulk-photo', express.json({ limit: '15mb' }));
 app.use('/api/products/import', express.json({ limit: '15mb' }));
 app.use('/api/backup/import', express.json({ limit: '50mb' }));
 app.use(express.json({ limit: '1mb' }));
-
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ===== CACHÉ EN MEMORIA =====
@@ -124,7 +122,7 @@ function normalizeProduct(doc) {
     stock: doc.stock || 0,
     stockMin: doc.stockMin || 0,
     caja: doc.caja || '',
-    ubicacion: doc.ubicacion || 'Taller',
+    ubicacion: 'Taller',        // ← SIEMPRE Taller
     foto: doc.foto || ''
   };
 }
@@ -151,7 +149,7 @@ function adminOnly(req, res, next) {
   next();
 }
 
-// ====== RATE LIMIT CASERO EN LOGIN ======
+// ====== RATE LIMIT LOGIN ======
 const loginAttempts = new Map();
 function loginRateLimit(req, res, next) {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
@@ -179,6 +177,33 @@ async function audit(action, user, extra = {}) {
       createdAt: new Date().toISOString()
     });
   } catch {}
+}
+
+// ====== BÚSQUEDA FLEXIBLE ======
+function normalizeText(s) {
+  return (s || '').toString().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function scoreProduct(p, tokens) {
+  const nombre = normalizeText(p.nombre);
+  const sku = normalizeText(p.sku);
+  const cat = normalizeText(p.categoria);
+  const caja = normalizeText(p.caja);
+  let score = 0;
+  for (const t of tokens) {
+    if (!t) continue;
+    if (nombre === t) score += 100;
+    else if (nombre.startsWith(t)) score += 60;
+    else if (nombre.includes(t)) score += 30;
+    if (sku === t) score += 100;
+    else if (sku.includes(t)) score += 40;
+    if (cat.includes(t)) score += 15;
+    if (caja.includes(t)) score += 10;
+  }
+  return score;
 }
 
 // ====== AUTH ======
@@ -221,6 +246,28 @@ app.get('/api/catalog', async (req, res) => {
     cacheSet('catalog', out, 60_000);
     res.set('Cache-Control', 'public, max-age=60');
     res.json(out);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// ====== BÚSQUEDA FLEXIBLE EN CATÁLOGO ======
+app.get('/api/catalog/search', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const database = await connectDB();
+    const products = await database.collection('products')
+      .find({ stock: { $gt: 0 } }, { projection: { nombre: 1, categoria: 1, precio: 1, sku: 1, stock: 1, caja: 1, foto: 1 } })
+      .toArray();
+    const list = products.map(p => ({ ...normalizeProduct(p), tieneFoto: !!p.foto, foto: '' }));
+
+    if (!q) return res.json(list);
+
+    const tokens = normalizeText(q).split(' ').filter(Boolean);
+    const scored = list.map(p => ({ p, score: scoreProduct(p, tokens) }))
+      .filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(x => x.p);
+
+    res.json(scored);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -290,7 +337,7 @@ app.delete('/api/users/:id', auth, adminOnly, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ====== PRODUCTOS (SIN FOTO, CON CACHÉ) ======
+// ====== PRODUCTOS ======
 app.get('/api/products', auth, async (req, res) => {
   try {
     const cached = cacheGet('products');
@@ -302,7 +349,6 @@ app.get('/api/products', auth, async (req, res) => {
       .sort({ categoria: 1, nombre: 1 })
       .toArray();
     const out = products.map(p => ({ ...normalizeProduct(p), tieneFoto: !!p.foto, foto: '' }));
-    // Como no hemos traído foto, no podemos saber si tiene. Hacemos una consulta rápida de cuáles tienen.
     const conFoto = await database.collection('products')
       .find({ foto: { $exists: true, $ne: '' } }, { projection: { _id: 1 } })
       .toArray();
@@ -316,7 +362,7 @@ app.get('/api/products', auth, async (req, res) => {
 app.post('/api/products', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion, foto } = req.body;
+    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, foto } = req.body;
     if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
     const exists = await database.collection('products').findOne({ sku });
     if (exists) return res.status(400).json({ error: 'SKU ya existe' });
@@ -326,7 +372,7 @@ app.post('/api/products', auth, adminOnly, async (req, res) => {
       costo: +costo || 0, precio: +precio || 0,
       stock: +stock || 0, stockMin: +stockMin || 2,
       caja: caja || '',
-      ubicacion: ubicacion || 'Taller',
+      ubicacion: 'Taller',
       foto: foto || ''
     };
     const result = await database.collection('products').insertOne(doc);
@@ -340,7 +386,7 @@ app.post('/api/products', auth, adminOnly, async (req, res) => {
 app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
-    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion, foto } = req.body;
+    const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, foto } = req.body;
     if (!sku || !nombre || !categoria) return res.status(400).json({ error: 'Datos incompletos' });
     const existing = await database.collection('products').findOne({ sku });
     if (existing) {
@@ -348,8 +394,8 @@ app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
       if (costo > 0) setFields.costo = +costo;
       if (precio > 0) setFields.precio = +precio;
       if (caja !== undefined) setFields.caja = caja;
-      if (ubicacion !== undefined) setFields.ubicacion = ubicacion;
       if (foto !== undefined) setFields.foto = foto;
+      setFields.ubicacion = 'Taller';
       await database.collection('products').updateOne(
         { _id: existing._id },
         { $inc: { stock: +stock || 0 }, $set: setFields }
@@ -366,7 +412,7 @@ app.post('/api/products/upsert', auth, adminOnly, async (req, res) => {
       costo: +costo || 0, precio: +precio || 0,
       stock: +stock || 0, stockMin: +stockMin || 2,
       caja: caja || '',
-      ubicacion: ubicacion || 'Taller',
+      ubicacion: 'Taller',
       foto: foto || ''
     };
     const result = await database.collection('products').insertOne(doc);
@@ -384,15 +430,14 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
     if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Sin items' });
     const results = [];
     for (const it of items) {
-      const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, ubicacion, foto } = it;
+      const { sku, nombre, categoria, costo, precio, stock, stockMin, caja, foto } = it;
       if (!sku || !nombre || !categoria) continue;
       const existing = await database.collection('products').findOne({ sku });
       if (existing) {
-        const setFields = {};
+        const setFields = { ubicacion: 'Taller' };
         if (costo > 0) setFields.costo = +costo;
         if (precio > 0) setFields.precio = +precio;
         if (caja !== undefined) setFields.caja = caja;
-        if (ubicacion !== undefined) setFields.ubicacion = ubicacion;
         if (foto !== undefined) setFields.foto = foto;
         await database.collection('products').updateOne(
           { _id: existing._id },
@@ -407,7 +452,7 @@ app.post('/api/products/upsert-batch', auth, adminOnly, async (req, res) => {
           costo: +costo || 0, precio: +precio || 0,
           stock: +stock || 0, stockMin: +stockMin || 2,
           caja: caja || '',
-          ubicacion: ubicacion || 'Taller',
+          ubicacion: 'Taller',
           foto: foto || ''
         };
         const result = await database.collection('products').insertOne(doc);
@@ -426,11 +471,12 @@ app.put('/api/products/:id', auth, adminOnly, async (req, res) => {
     const database = await connectDB();
     const idParam = req.params.id;
     const update = {};
-    ['sku','nombre','categoria','costo','precio','stock','stockMin','caja','ubicacion','foto'].forEach(k => {
+    ['sku','nombre','categoria','costo','precio','stock','stockMin','caja','foto'].forEach(k => {
       if (req.body[k] !== undefined) update[k] = (k === 'costo' || k === 'precio' || k === 'stock' || k === 'stockMin')
         ? (+req.body[k] || 0)
         : req.body[k];
     });
+    update.ubicacion = 'Taller';
 
     let filter = null;
     if (/^[0-9a-fA-F]{24}$/.test(idParam)) {
@@ -478,7 +524,7 @@ app.post('/api/products/clear', auth, adminOnly, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ====== ACTUALIZAR FOTO EN MASA ======
+// ====== FOTO EN MASA ======
 app.post('/api/products/bulk-photo', auth, adminOnly, async (req, res) => {
   try {
     const database = await connectDB();
@@ -535,7 +581,7 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
               stock: mode === 'merge' ? existing.stock + (+it.stock || 0) : (+it.stock || 0),
               stockMin: +it.stockMin || existing.stockMin,
               caja: it.caja !== undefined ? it.caja : existing.caja,
-              ubicacion: it.ubicacion !== undefined ? it.ubicacion : existing.ubicacion,
+              ubicacion: 'Taller',
               foto: it.foto !== undefined ? it.foto : existing.foto
           } }
         );
@@ -547,7 +593,7 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
           costo: +it.costo || 0, precio: +it.precio || 0,
           stock: +it.stock || 0, stockMin: +it.stockMin || 0,
           caja: it.caja || '',
-          ubicacion: it.ubicacion || 'Taller',
+          ubicacion: 'Taller',
           foto: it.foto || ''
         });
         added++;
@@ -560,7 +606,7 @@ app.post('/api/products/import', auth, adminOnly, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ====== VENTAS (CON PAGINACIÓN) ======
+// ====== VENTAS ======
 app.get('/api/sales', auth, async (req, res) => {
   try {
     const database = await connectDB();
