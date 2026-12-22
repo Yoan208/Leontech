@@ -63,6 +63,7 @@ function closeModal() {
   state.editingProduct = null;
   state.editingUser = null;
 }
+window.showModal = showModal;
 window.closeModal = closeModal;
 
 // ================= FOTO BAJO DEMANDA =================
@@ -152,6 +153,7 @@ function showUserPortal() {
   $('#appView').classList.add('hidden');
   $('#portalName').textContent = state.guestName || 'Cliente';
   renderUserCatalog();
+  window.LT_TRACK && window.LT_TRACK.activity('enter_portal', state.guestName || '');
 }
 function showApp() {
   $('#landingView').classList.add('hidden');
@@ -275,7 +277,6 @@ function renderUserCatalog(listOverride = null) {
       if (cat && p.categoria !== cat) return false;
       if (!tokens.length) return true;
       const hay = normalizeText([p.nombre, p.sku, p.categoria, p.caja].join(' '));
-      // todas las palabras deben aparecer (AND) en cualquier orden
       return tokens.every(t => hay.includes(t));
     });
   }
@@ -348,8 +349,10 @@ if (portalSearch) portalSearch.addEventListener('input', () => {
   clearTimeout(catalogSearchTimer);
   catalogSearchTimer = setTimeout(() => {
     const q = portalSearch.value.trim();
-    if (q.length >= 2) searchCatalogServer(q);
-    else renderUserCatalog();
+    if (q.length >= 2) {
+      window.LT_TRACK && window.LT_TRACK.activity('search', q);
+      searchCatalogServer(q);
+    } else renderUserCatalog();
   }, 220);
 });
 const portalCat = $('#portalCat');
@@ -453,7 +456,7 @@ function navigateTo(view) {
   if (view === 'users') renderUsers();
   if (view === 'purchases') renderPurchases();
   if (view === 'finance') window.initFinance && window.initFinance();
-  if (view === 'security') window.initSecurity && window.initSecurity();
+  if (view === 'security') { window.initSecurity && window.initSecurity(); window.initAdminPanel && window.initAdminPanel(); }
 }
 window.navigateTo = navigateTo;
 
@@ -831,7 +834,7 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// ===== FORMULARIO DE PRODUCTO (SIN UBICACIÓN) =====
+// ===== FORMULARIO DE PRODUCTO (SIN UBICACIÓN, SIN BRYAN) =====
 function productModal(p = null) {
   const isEdit = !!p;
 
@@ -946,7 +949,7 @@ function productModal(p = null) {
   const CLASIF_COVER = [
     { value: 'Sencillo', label: 'Sencillo' },
     { value: 'Robotico', label: 'Robótico' },
-    { value: 'Transparente', label: 'Transparente' },
+    { value: 'Transparente', label: 'Transparente' }
   ];
 
   showModal(`
@@ -1070,7 +1073,7 @@ function productModal(p = null) {
     return (s || '').toString().trim().replace(/\s+/g, ' ');
   }
   function baseModelName(modelo) {
-    return modelo.replace(/\s+(Sencillo|Transparente|Rob[oó]tico|Bryan)$/i, '').trim();
+    return modelo.replace(/\s+(Sencillo|Transparente|Rob[oó]tico)$/i, '').trim();
   }
   function buildSku(cat, modelo, clasif) {
     const clean = normalize(modelo).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
