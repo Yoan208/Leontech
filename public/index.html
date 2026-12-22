@@ -221,6 +221,7 @@
         <button data-view="purchases" class="nav-item admin-only hidden">🧾 <span>Compras por pieza</span></button>
         <button data-view="users" class="nav-item admin-only hidden">👥 <span>Usuarios</span></button>
         <button data-view="finance" class="nav-item admin-only hidden">💹 <span>Finanzas</span></button>
+        <button data-view="social" class="nav-item admin-only hidden">💬 <span>Sociales</span></button>
         <button data-view="security" class="nav-item admin-only hidden">🛡️ <span>Seguridad</span></button>
       </nav>
 
@@ -479,17 +480,24 @@
           <div id="financeContent"></div>
         </section>
 
+        <!-- ===== SOCIALES ===== -->
+        <section data-section="social" class="view hidden space-y-4">
+          <div class="card">
+            <h2 class="text-lg font-semibold mb-2">Sociales</h2>
+            <p class="text-sm text-slate-400">Reseñas, órdenes de reparación, visitas y actividad general.</p>
+          </div>
+          <div id="reviewsAdminContent"></div>
+          <div id="ordersContent"></div>
+          <div id="statsAdminContent"></div>
+        </section>
+
+        <!-- ===== SEGURIDAD ===== -->
         <section data-section="security" class="view hidden space-y-4">
           <div class="card">
             <h2 class="text-lg font-semibold mb-2">Seguridad</h2>
             <p class="text-sm text-slate-400">Copias de seguridad y restauración.</p>
           </div>
           <div id="securityContent"></div>
-
-          <!-- NUEVO: panel admin de reseñas, órdenes y stats -->
-          <div id="reviewsAdminContent"></div>
-          <div id="ordersContent"></div>
-          <div id="statsAdminContent"></div>
         </section>
       </div>
     </main>
