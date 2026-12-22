@@ -947,7 +947,6 @@ function productModal(p = null) {
     { value: 'Sencillo', label: 'Sencillo' },
     { value: 'Robotico', label: 'Robótico' },
     { value: 'Transparente', label: 'Transparente' },
-    { value: 'Bryan', label: 'Bryan' }
   ];
 
   showModal(`
