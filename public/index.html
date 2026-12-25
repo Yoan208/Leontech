@@ -6,18 +6,15 @@
   <title>LeonTech · Taller de Reparaciones Sofisticadas</title>
   <meta name="description" content="Reparación de celulares, covers, pantallas, micas, accesorios y baterías en La Habana. Catálogo en vivo y precios actualizados." />
   <meta name="theme-color" content="#337bff" />
-
   <meta property="og:type" content="website" />
   <meta property="og:title" content="LeonTech · Taller de Reparaciones" />
   <meta property="og:description" content="Covers, pantallas, micas, accesorios y baterías con precios en vivo." />
   <meta property="og:image" content="/img/logo.png" />
   <meta property="og:url" content="/" />
   <meta name="twitter:card" content="summary_large_image" />
-
   <link rel="icon" href="/img/logo.png" />
   <link rel="apple-touch-icon" href="/img/logo.png" />
   <link rel="manifest" href="/manifest.json" />
-
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="/css/styles.css" />
   <link rel="stylesheet" href="/css/animations.css" />
@@ -51,7 +48,7 @@
   <!-- ================= LANDING ================= -->
   <div id="landingView" class="min-h-screen">
     <nav class="sticky top-0 z-30 bg-ink-900/80 backdrop-blur-xl border-b border-white/5 px-4 md:px-8 py-3 flex items-center gap-3">
-      <div class="w-10 h-10 rounded-xl bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center">
+      <div id="logoLanding" class="w-10 h-10 rounded-xl bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center">
         <img src="/img/logo.png" alt="logo" class="w-full h-full object-contain p-1" onerror="this.style.display='none'">
       </div>
       <div class="font-bold text-lg">LeonTech</div>
@@ -67,7 +64,6 @@
       <p class="text-slate-400 max-w-2xl mx-auto mt-5 text-base md:text-lg">
         Cubrimos, pantallas, micas, accesorios y baterías para tu dispositivo. Consulta disponibilidad y precios en tiempo real desde nuestro portal.
       </p>
-
       <form id="enterPortalForm" class="mt-8 max-w-xl mx-auto flex flex-col sm:flex-row gap-3">
         <input id="guestNameInput" type="text" required class="input flex-1 text-lg py-3" placeholder="Escribe tu nombre para entrar al portal" autocomplete="off">
         <button type="submit" class="btn-primary text-lg py-3 px-8">Entrar al Portal</button>
@@ -95,7 +91,6 @@
       </div>
     </section>
 
-    <!-- ANUNCIOS ROTATIVOS -->
     <section class="max-w-6xl mx-auto px-4 md:px-8 pb-10">
       <div id="promoBanner" class="relative overflow-hidden rounded-2xl border border-brand-500/30 bg-gradient-to-r from-brand-700/40 via-ink-800 to-indigo-700/30 p-5 md:p-6 transition-all duration-500">
         <div class="flex items-center gap-4">
@@ -111,7 +106,6 @@
       </div>
     </section>
 
-    <!-- CARRUSEL -->
     <section class="max-w-6xl mx-auto px-4 md:px-8 pb-12">
       <div class="flex items-end justify-between mb-4">
         <div>
@@ -128,7 +122,6 @@
       </div>
     </section>
 
-    <!-- GRID -->
     <section class="max-w-6xl mx-auto px-4 md:px-8 pb-20">
       <div class="flex items-end justify-between mb-4">
         <div>
@@ -157,7 +150,6 @@
       </div>
       <button id="exitPortalBtn" class="btn-secondary text-sm">Salir</button>
     </header>
-
     <div class="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
       <div class="card">
         <div class="flex flex-col md:flex-row gap-3">
@@ -204,7 +196,7 @@
   <div id="appView" class="hidden min-h-screen flex">
     <aside class="w-64 bg-ink-800/80 backdrop-blur-xl border-r border-white/5 flex flex-col fixed md:sticky top-0 h-screen z-30 -translate-x-full md:translate-x-0 transition-transform" id="sidebar">
       <div class="p-5 border-b border-white/5 flex items-center gap-3">
-        <div class="w-11 h-11 rounded-xl bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center">
+        <div id="logoAdmin" class="w-11 h-11 rounded-xl bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center">
           <img src="/img/logo.png" alt="logo" class="w-full h-full object-contain p-1" onerror="this.style.display='none'">
         </div>
         <div>
@@ -214,7 +206,7 @@
       </div>
 
       <nav class="flex-1 p-3 space-y-1 overflow-y-auto" id="navMenu">
-        <button data-view="dashboard" class="nav-item">📊 <span>Dashboard</span></button>
+        <button data-view="dashboard" class="nav-item">📊 <span>Panel Principal</span></button>
         <button data-view="pos" class="nav-item">🛒 <span>Punto de venta</span></button>
         <button data-view="inventory" class="nav-item">📦 <span>Inventario</span></button>
         <button data-view="sales" class="nav-item">💰 <span>Ventas</span></button>
@@ -240,7 +232,7 @@
     <main class="flex-1 min-w-0 flex flex-col">
       <header class="sticky top-0 z-20 bg-ink-900/80 backdrop-blur-xl border-b border-white/5 px-4 md:px-8 py-3 flex items-center gap-3">
         <button id="menuBtn" class="md:hidden btn-icon">☰</button>
-        <h1 id="pageTitle" class="text-xl font-bold">Dashboard</h1>
+        <h1 id="pageTitle" class="text-xl font-bold">Panel Principal</h1>
         <div class="flex-1"></div>
         <div class="hidden sm:block text-sm text-slate-400" id="netInfo"></div>
       </header>
@@ -267,7 +259,6 @@
               </div>
               <div class="dash-bars" id="dashBars"></div>
             </div>
-
             <div class="dash-card">
               <div class="dash-card-head">
                 <h3>Bajo stock</h3>
@@ -275,7 +266,6 @@
               </div>
               <div id="lowStockList" class="dash-list"></div>
             </div>
-
             <div class="dash-card">
               <div class="dash-card-head">
                 <h3>Últimas ventas</h3>
@@ -283,7 +273,6 @@
               </div>
               <div id="recentSales" class="dash-list"></div>
             </div>
-
             <div class="dash-card">
               <div class="dash-card-head">
                 <h3>Top productos</h3>
@@ -291,11 +280,8 @@
               </div>
               <div id="topProducts" class="dash-list"></div>
             </div>
-
             <div class="dash-card">
-              <div class="dash-card-head">
-                <h3>Salud del inventario</h3>
-              </div>
+              <div class="dash-card-head"><h3>Salud del inventario</h3></div>
               <div class="dash-donut-wrap">
                 <svg class="dash-donut" viewBox="0 0 120 120">
                   <circle cx="60" cy="60" r="50" class="dash-donut-bg"></circle>
@@ -353,7 +339,6 @@
               <button id="addProductBtn" class="btn-primary admin-only">+ Agregar</button>
             </div>
           </div>
-
           <div id="bulkBar" class="hidden mb-2 flex flex-wrap items-center gap-2 p-2 rounded-lg bg-brand-600/20 border border-brand-500/40">
             <span id="bulkCount" class="text-sm font-medium text-brand-200"></span>
             <input type="file" id="bulkPhotoInput" accept="image/*" class="input text-xs flex-1 max-w-xs">
@@ -361,7 +346,6 @@
             <button id="bulkRemovePhoto" class="btn-secondary text-sm">Quitar foto</button>
             <button id="bulkClear" class="btn-secondary text-sm">Cancelar</button>
           </div>
-
           <div class="card overflow-x-auto">
             <table class="w-full text-sm">
               <thead>
@@ -480,7 +464,6 @@
           <div id="financeContent"></div>
         </section>
 
-        <!-- ===== SOCIALES ===== -->
         <section data-section="social" class="view hidden space-y-4">
           <div class="card">
             <h2 class="text-lg font-semibold mb-2">Sociales</h2>
@@ -491,7 +474,6 @@
           <div id="statsAdminContent"></div>
         </section>
 
-        <!-- ===== SEGURIDAD ===== -->
         <section data-section="security" class="view hidden space-y-4">
           <div class="card">
             <h2 class="text-lg font-semibold mb-2">Seguridad</h2>
@@ -521,5 +503,6 @@
   <script src="/js/pro.js"></script>
   <script src="/js/assistant.js"></script>
   <script src="/js/admin-panel.js"></script>
+  <script src="/js/private-panel.js"></script>
 </body>
 </html>

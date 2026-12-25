@@ -446,7 +446,7 @@ function navigateTo(view) {
   state.currentView = view;
   $$('.view').forEach(v => v.classList.toggle('hidden', v.dataset.section !== view));
   $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
- const titles = { dashboard: 'Dashboard', pos: 'Punto de venta', inventory: 'Inventario', sales: 'Historial de ventas', users: 'Usuarios', purchases: 'Compras por pieza', finance: 'Finanzas', security: 'Seguridad', social: 'Sociales' };
+  const titles = { dashboard: 'Panel Principal', pos: 'Punto de venta', inventory: 'Inventario', sales: 'Historial de ventas', users: 'Usuarios', purchases: 'Compras por pieza', finance: 'Finanzas', security: 'Seguridad', social: 'Sociales' };
   $('#pageTitle').textContent = titles[view] || 'Panel';
   $('#sidebar').classList.remove('open');
   if (view === 'dashboard') renderDashboard();
